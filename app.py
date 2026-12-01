@@ -829,7 +829,7 @@ def _bot_authorised():
 def wa_get_settings():
     try:
         settings = _wa_settings()
-        hods = {h['department']: {'name': h.get('name', ''), 'phone': h.get('phone', '')}
+        hods = {h['department']: {'name': h.get('name', ''), 'phone': h.get('phone', ''), 'groupName': h.get('groupName', '')}
                 for h in _wa('wa_hods').find({}, {'_id': 0})}
         phones = {e['ticket']: e['phone'] for e in _db['employee_master'].find({'phone': {'$nin': [None, '']}}, {'_id': 0, 'ticket': 1, 'phone': 1})}
         status = _wa('wa_settings').find_one({'_id': 'bot_status'}, {'_id': 0}) or {}
@@ -859,9 +859,9 @@ def wa_put_settings():
             order.append(dept)
     settings = {'enabled': bool(body.get('enabled')), 'groupName': str(body.get('groupName', '')).strip()[:100],
                 'sendTime': send_time, 'departmentOrder': order[:300]}
-    if settings['enabled'] and not settings['groupName']:
-        return jsonify({"message": "Enter the WhatsApp group name before turning alerts on."}), 400
     try:
+        if settings['enabled'] and not settings['groupName'] and not _wa('wa_hods').count_documents({'groupName': {'$nin': [None, '']}}):
+            return jsonify({"message": "Enter the main WhatsApp group name (or a department group) before turning alerts on."}), 400
         _wa('wa_settings').update_one({'_id': 'settings'}, {'$set': settings}, upsert=True)
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
@@ -872,6 +872,7 @@ def wa_put_hod():
     body = request.get_json(silent=True) or {}
     dept = str(body.get('department', '')).strip()
     name = str(body.get('name', '')).strip()[:120]
+    group = str(body.get('groupName', '')).strip()[:100]   # this department's own WhatsApp group (optional)
     if not dept:
         return jsonify({"message": "Department is required."}), 400
     try:
@@ -879,13 +880,13 @@ def wa_put_hod():
     except ValueError as e:
         return jsonify({"message": str(e)}), 400
     try:
-        if not name and not phone:
+        if not name and not phone and not group:
             _wa('wa_hods').delete_one({'department': dept})
         else:
-            _wa('wa_hods').update_one({'department': dept}, {'$set': {'department': dept, 'name': name, 'phone': phone}}, upsert=True)
+            _wa('wa_hods').update_one({'department': dept}, {'$set': {'department': dept, 'name': name, 'phone': phone, 'groupName': group}}, upsert=True)
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
-    return jsonify({'department': dept, 'name': name, 'phone': phone})
+    return jsonify({'department': dept, 'name': name, 'phone': phone, 'groupName': group})
 
 @app.route('/api/employees/<ticket>/phone', methods=['PUT'])
 def put_employee_phone(ticket):
@@ -931,7 +932,8 @@ def wa_daily_payload(date):
     for dept in sorted(by_dept, key=lambda d: (order.get(d, len(order)), not is_office(d), d.lower())):
         hod = hods.get(dept, {})
         d = by_dept[dept]
-        departments.append({'department': dept, 'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
+        departments.append({'department': dept, 'groupName': hod.get('groupName', ''),
+                            'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
                             'present': len(d['present']),
                             'absent': sorted(d['absent'], key=lambda p: p['name']),
                             'late': sorted(d['late'], key=lambda p: -p['lateMinutes']),

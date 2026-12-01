@@ -7,7 +7,7 @@ type WaSettings = { enabled: boolean; groupName: string; sendTime: string; depar
 type WaBot = { online: boolean; state: string; groupFound: boolean | null; lastSentDate: string | null; lastError: string | null; seenAt: string | null };
 type WaResponse = {
   settings: WaSettings;
-  hods: Record<string, { name: string; phone: string }>;
+  hods: Record<string, { name: string; phone: string; groupName?: string }>;
   phones: Record<string, string>;
   departments: string[];
   tokenConfigured: boolean;
@@ -33,7 +33,7 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
   const [data, setData] = useState<WaResponse | null>(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<WaSettings>({ enabled: false, groupName: '', sendTime: '10:00', departmentOrder: [] });
-  const [hodDrafts, setHodDrafts] = useState<Record<string, { name: string; phone: string }>>({});
+  const [hodDrafts, setHodDrafts] = useState<Record<string, { name: string; phone: string; groupName: string }>>({});
   const [phoneDrafts, setPhoneDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [saving, setSaving] = useState('');
@@ -50,6 +50,7 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
       setHodDrafts(Object.fromEntries(response.departments.map((dept) => [dept, {
         name: response.hods[dept]?.name ?? '',
         phone: response.hods[dept]?.phone ? displayPhone(response.hods[dept].phone) : '',
+        groupName: response.hods[dept]?.groupName ?? '',
       }])));
       setPhoneDrafts(Object.fromEntries(Object.entries(response.phones).map(([ticket, phone]) => [ticket, displayPhone(phone)])));
     } catch (error) {
@@ -97,10 +98,10 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
     await apiRequest('/api/whatsapp/resend', auth, { method: 'POST', body: '{}' });
   }, 'Sending again. The bot posts it to the group within a minute.');
   const saveHod = (department: string) => run(`hod-${department}`, async () => {
-    const saved = await apiRequest<{ name: string; phone: string }>('/api/whatsapp/hods', auth, { method: 'PUT', body: JSON.stringify({ department, ...hodDrafts[department] }) });
-    setHodDrafts((current) => ({ ...current, [department]: { name: saved.name, phone: saved.phone ? displayPhone(saved.phone) : '' } }));
-    setData((current) => current && { ...current, hods: { ...current.hods, [department]: { name: saved.name, phone: saved.phone } } });
-  }, `HOD saved for ${department}.`);
+    const saved = await apiRequest<{ name: string; phone: string; groupName: string }>('/api/whatsapp/hods', auth, { method: 'PUT', body: JSON.stringify({ department, ...hodDrafts[department] }) });
+    setHodDrafts((current) => ({ ...current, [department]: { name: saved.name, phone: saved.phone ? displayPhone(saved.phone) : '', groupName: saved.groupName ?? '' } }));
+    setData((current) => current && { ...current, hods: { ...current.hods, [department]: { name: saved.name, phone: saved.phone, groupName: saved.groupName ?? '' } } });
+  }, `Saved for ${department}.`);
   const savePhone = (employee: Employee) => run(`phone-${employee.id}`, async () => {
     const saved = await apiRequest<{ phone: string }>(`/api/employees/${encodeURIComponent(employee.id)}/phone`, auth, { method: 'PUT', body: JSON.stringify({ phone: phoneDrafts[employee.id] ?? '' }) });
     setPhoneDrafts((current) => ({ ...current, [employee.id]: saved.phone ? displayPhone(saved.phone) : '' }));
@@ -165,7 +166,7 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
         <div className="wa-card-head">
           <div>
             <h3>Department order &amp; HODs <span className="wa-count">{orderedDepartments.length} departments · {hodCount} HODs</span></h3>
-            <p>Use the arrows to set which department comes first in the message. The HOD is tagged under their department.</p>
+            <p>Use the arrows to set which department comes first in the message. The HOD is tagged under their department. Give a department its own WhatsApp group to also send its part there; the main group still gets the full report.</p>
           </div>
           {orderChanged && <div className="wa-unsaved"><span>Order changed</span><button className="button-primary" disabled={saving === 'order'} onClick={() => void saveSettings('order', 'Department order saved.')}>{saving === 'order' ? 'Saving…' : 'Save order'}</button></div>}
         </div>
@@ -180,8 +181,9 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
         <ol className="wa-dept-list">
           {orderedDepartments.map((dept, index) => {
             const saved = data.hods[dept];
-            const draft = hodDrafts[dept] ?? { name: '', phone: '' };
-            const dirty = draft.name !== (saved?.name ?? '') || draft.phone.replace(/\s/g, '') !== (saved?.phone ? displayPhone(saved.phone) : '').replace(/\s/g, '');
+            const draft = hodDrafts[dept] ?? { name: '', phone: '', groupName: '' };
+            const dirty = draft.name !== (saved?.name ?? '') || draft.phone.replace(/\s/g, '') !== (saved?.phone ? displayPhone(saved.phone) : '').replace(/\s/g, '')
+              || draft.groupName.trim() !== (saved?.groupName ?? '');
             return <li key={dept} className="wa-dept-card">
               <div className="wa-dept-rank">
                 <button type="button" title="Move up" aria-label={`Move ${dept} up`} disabled={index === 0} onClick={() => moveDepartment(index, -1)}><ChevronUp size={16} /></button>
@@ -191,9 +193,11 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
               <div className="wa-dept-name">
                 <strong>{dept}</strong>
                 <small className={saved?.phone ? 'ok' : ''}>{saved?.phone ? `HOD · ${saved.name || displayPhone(saved.phone)}` : 'No HOD yet'}</small>
+                <small className={`wa-dept-group ${saved?.groupName ? 'own' : ''}`}>{saved?.groupName ? `Own group · ${saved.groupName}` : 'Main group only'}</small>
               </div>
               <label className="wa-field">HOD name<input value={draft.name} placeholder="HOD name" onChange={(event) => setHodDrafts({ ...hodDrafts, [dept]: { ...draft, name: event.target.value } })} /></label>
               <label className="wa-field">Mobile<input inputMode="tel" value={draft.phone} placeholder="98765 43210" onChange={(event) => setHodDrafts({ ...hodDrafts, [dept]: { ...draft, phone: event.target.value } })} /></label>
+              <label className="wa-field">Department WhatsApp group<input value={draft.groupName} maxLength={100} placeholder="Optional, exact group name" onChange={(event) => setHodDrafts({ ...hodDrafts, [dept]: { ...draft, groupName: event.target.value } })} /></label>
               <button className="button-secondary wa-dept-save" disabled={!dirty || saving === `hod-${dept}`} onClick={() => void saveHod(dept)}>{saving === `hod-${dept}` ? 'Saving…' : 'Save'}</button>
             </li>;
           })}

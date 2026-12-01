@@ -77,8 +77,11 @@ const writeSent = (dates) => fs.writeFileSync(SENT_FILE, JSON.stringify(dates.sl
 const DIVIDER = '━━━━━━━━━━━━━━━━';
 const minutesText = (min) => (min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min} min`);
 
-/** Build the group message text and the list of JIDs to tag. Names come first so they line up; tags go at the end. */
-function buildMessage(report) {
+/**
+ * Build the group message text and the list of JIDs to tag. Names come first so they line up; tags go at the end.
+ * `only` limits it to some departments (a department's own group); `title` replaces the heading.
+ */
+function buildMessage(report, only = null, title = '📋 *JPM ATTENDANCE REPORT*') {
   const mentions = new Set();
   const tag = (person) => {
     if (!person.phone) return '';
@@ -87,7 +90,7 @@ function buildMessage(report) {
   };
   const day = new Date(`${report.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long' });
   // Departments arrive in the order HR chose in Settings.
-  const departments = report.departments.map((d) => ({
+  const departments = (only || report.departments).map((d) => ({
     ...d, present: d.present || 0, absent: d.absent || [], early: d.early || [],
   }));
   const total = (pick) => departments.reduce((n, d) => n + pick(d), 0);
@@ -97,7 +100,7 @@ function buildMessage(report) {
     people.forEach((p, i) => lines.push(`${i + 1}. ${p.name} (${p.ticket})${detail(p)}${tag(p)}`));
   };
 
-  const lines = ['📋 *JPM ATTENDANCE REPORT*', `📅 ${report.dateLabel} (${day})`, ''];
+  const lines = [title, `📅 ${report.dateLabel} (${day})`, ''];
   lines.push(
     `✅ Present: *${total((d) => d.present)}*`,
     `❌ Absent: *${total((d) => d.absent.length)}*`,
@@ -122,10 +125,30 @@ function buildMessage(report) {
   return { text: lines.join('\n'), mentions: [...mentions] };
 }
 
-async function findGroup(name) {
-  const groups = await sock.groupFetchAllParticipating();
-  const wanted = name.trim().toLowerCase();
-  return Object.values(groups).find((g) => (g.subject || '').trim().toLowerCase() === wanted) || null;
+const norm = (name) => String(name || '').trim().toLowerCase();
+
+/**
+ * Who gets what: the main group gets the full report; a department with its own group also gets its
+ * own part there (departments sharing one group get one message together). A department group with
+ * the same name as the main group is skipped, since the main group already has everything.
+ */
+function planDeliveries(settings, report) {
+  const plan = new Map();
+  if (settings.groupName) {
+    plan.set(norm(settings.groupName), { name: settings.groupName, main: true, message: buildMessage(report) });
+  }
+  const byGroup = new Map();
+  for (const dept of report.departments) {
+    const key = norm(dept.groupName);
+    if (!key || plan.has(key)) continue;
+    if (!byGroup.has(key)) byGroup.set(key, { name: dept.groupName.trim(), departments: [] });
+    byGroup.get(key).departments.push(dept);
+  }
+  for (const [key, { name, departments }] of byGroup) {
+    const title = `📋 *${departments.map((d) => d.department.toUpperCase()).join(' & ')} – ATTENDANCE*`;
+    plan.set(key, { name, main: false, message: buildMessage(report, departments, title) });
+  }
+  return [...plan.entries()].map(([key, value]) => ({ key, ...value }));
 }
 
 async function heartbeat() {
@@ -142,26 +165,39 @@ async function tick() {
   try {
     const { settings, report } = await api(`/api/whatsapp/pending?today=${localDate()}`);
     if (PREVIEW) {
-      console.log(report ? buildMessage(report).text : 'No unsent report in the last few days.');
+      if (!report) console.log('No unsent report in the last few days.');
+      else for (const d of planDeliveries(settings, report)) console.log(`\n===== to group "${d.name}" =====\n${d.message.text}`);
       process.exit(0);
     }
     if (state !== 'connected') return;
-    const group = settings.groupName ? await findGroup(settings.groupName) : null;
-    groupFound = settings.groupName ? Boolean(group) : null;
-    if (settings.groupName && !group) {
-      lastError = `Group "${settings.groupName}" not found. Is this WhatsApp number a member?`;
-      return;
-    }
-    lastError = null; // clear an old "group not found" as soon as the group is found
-    if (!settings.enabled || !report || !group) return;
+    const groups = Object.values(await sock.groupFetchAllParticipating());
+    const findGroup = (name) => groups.find((g) => norm(g.subject) === norm(name)) || null;
+    groupFound = settings.groupName ? Boolean(findGroup(settings.groupName)) : null;
+    const missing = [];
+    if (settings.groupName && !groupFound) missing.push(settings.groupName);
+    lastError = missing.length ? `Group "${missing[0]}" not found. Is this WhatsApp number a member?` : null;
+    if (!settings.enabled || !report) return;
     if (!report.resend && localTime() < settings.sendTime) return; // "Send again" goes out straight away
+
     const key = report.sendKey || report.date;
-    const sent = readSent();
-    if (!sent.includes(key)) {
-      const { text, mentions } = buildMessage(report);
+    const deliveries = planDeliveries(settings, report);
+    if (!deliveries.length) { lastError = 'No WhatsApp group is set (main group or department groups).'; return; }
+    for (const delivery of deliveries) {
+      const group = findGroup(delivery.name);
+      if (!group) { if (!missing.includes(delivery.name)) missing.push(delivery.name); continue; }
+      const sentKey = `${key}::${delivery.key}`;
+      const sent = readSent();
+      // Each group is remembered on its own, so a retry never posts twice to a group that already has it.
+      if (sent.includes(sentKey) || (delivery.main && sent.includes(key))) continue;
+      const { text, mentions } = delivery.message;
       await sock.sendMessage(group.id, { text, mentions });
-      writeSent([...sent, key]);
-      log(`${report.resend ? 'Re-sent' : 'Sent'} ${report.dateLabel} report to "${group.subject}" (${mentions.length} tagged).`);
+      writeSent([...sent, sentKey]);
+      log(`${report.resend ? 'Re-sent' : 'Sent'} ${report.dateLabel} ${delivery.main ? 'full report' : 'department report'} to "${group.subject}" (${mentions.length} tagged).`);
+    }
+    if (missing.length) {
+      // Not marked as sent: the missing groups are tried again every minute until HR fixes the name.
+      lastError = `Group${missing.length > 1 ? 's' : ''} not found: ${missing.map((n) => `"${n}"`).join(', ')}. Is this WhatsApp number a member, and is the name exact?`;
+      return;
     }
     // Tell the server (retried on the next tick if the server is asleep; the local file prevents a resend)
     await api('/api/whatsapp/sent', { method: 'POST', body: JSON.stringify({ date: report.date }) });

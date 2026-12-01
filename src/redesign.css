@@ -425,7 +425,7 @@ button.timeline-stat.active .timeline-stat-icon { background: var(--green); colo
 
 /* Department cards */
 .wa-dept-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.wa-dept-card { display: grid; grid-template-columns: 40px minmax(150px, 1fr) minmax(170px, 1.2fr) minmax(160px, 1fr) auto; align-items: center; gap: 16px; padding: 12px 16px 12px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); transition: border-color .15s, box-shadow .15s, transform .15s; }
+.wa-dept-card { display: grid; grid-template-columns: 40px minmax(140px, 1fr) minmax(140px, 1fr) minmax(130px, .9fr) minmax(170px, 1.2fr) auto; align-items: center; gap: 16px; padding: 12px 16px 12px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); transition: border-color .15s, box-shadow .15s, transform .15s; }
 .wa-dept-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
 .wa-dept-rank { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .wa-dept-rank span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: linear-gradient(145deg, #3a8a63, #23543d); color: #fff; font-size: 13px; font-weight: 800; box-shadow: 0 4px 10px -4px #23543d99; }
@@ -436,6 +436,12 @@ button.timeline-stat.active .timeline-stat-icon { background: var(--green); colo
 .wa-dept-name strong { overflow: hidden; color: var(--ink); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .wa-dept-name small { align-self: flex-start; padding: 1px 8px; border-radius: 999px; background: #fdf3e3; color: #b45309; font-size: 11.5px; font-weight: 600; }
 .wa-dept-name small.ok { background: var(--green-soft); color: var(--green-dark); }
+.wa-dept-name small.wa-dept-group { background: var(--surface-soft); color: var(--muted); }
+.wa-dept-name small.wa-dept-group.own { background: #e8f1fb; color: #1d4f91; }
+@media (max-width: 1180px) {
+  .wa-dept-card { grid-template-columns: 40px minmax(140px, 1fr) minmax(140px, 1fr) minmax(130px, 1fr); }
+  .wa-dept-card .wa-dept-rank { grid-row: span 2; }
+}
 .wa-dept-save { align-self: end; height: 40px; min-width: 84px; }
 .wa-dept-save:disabled { opacity: .4; }
 
