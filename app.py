@@ -30,7 +30,39 @@ def get_db():
         _records.create_index([('ticket', ASCENDING)])
         _records.create_index([('date',   ASCENDING), ('dept', ASCENDING)])
         _seed_employee_master()
+        _apply_department_renames()
     return _records, _metadata
+
+# ── DEPARTMENT RENAMES ───────────────────────────────────────────────────
+# Old department name (as the eSSL report prints it) -> the name HR wants everywhere.
+DEPARTMENT_RENAMES = {'production': 'Dying'}
+
+def canonical_dept(name):
+    """The department name to store: renamed if HR renamed it, otherwise unchanged."""
+    name = str(name or '').strip()
+    return DEPARTMENT_RENAMES.get(name.lower(), name)
+
+def _apply_department_renames():
+    """Rename departments already saved (runs at start; does nothing once everything is renamed)."""
+    for old_lower, new in DEPARTMENT_RENAMES.items():
+        old = re.compile(f'^{re.escape(old_lower)}$', re.I)
+        _db['attendance_records'].update_many({'dept': old}, {'$set': {'dept': new}})
+        _db['employee_master'].update_many({'dept': old}, {'$set': {'dept': new}})
+        for doc in list(_db['pending_imports'].find({'records.dept': old}, {'records': 1})):   # imports not yet confirmed
+            records = [{**r, 'dept': new} if old.match(str(r.get('dept', ''))) else r for r in doc['records']]
+            _db['pending_imports'].update_one({'_id': doc['_id']}, {'$set': {'records': records}})
+        # HOD / department WhatsApp group: move to the new name unless the new name already has its own
+        hods = _db['wa_hods']
+        for doc in list(hods.find({'department': old})):
+            if hods.find_one({'department': new}):
+                continue
+            hods.update_one({'_id': doc['_id']}, {'$set': {'department': new}})
+        settings = _db['wa_settings'].find_one({'_id': 'settings'}) or {}
+        order = settings.get('departmentOrder') or []
+        renamed = [new if str(d).strip().lower() == old_lower else d for d in order]
+        renamed = [d for i, d in enumerate(renamed) if d not in renamed[:i]]
+        if renamed != order:
+            _db['wa_settings'].update_one({'_id': 'settings'}, {'$set': {'departmentOrder': renamed}})
 
 # ── EMPLOYEE MASTER (used to work out who is absent) ─────────────────────
 MASTER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'employee_master.json')
@@ -50,7 +82,7 @@ def _seed_employee_master():
     for r in rows:
         ticket = str(r['ticket']).strip()
         ops.append(UpdateOne({'ticket': ticket},
-                             {'$set': {'ticket': ticket, 'name': r['name'].strip(), 'dept': r['dept'].strip(),
+                             {'$set': {'ticket': ticket, 'name': r['name'].strip(), 'dept': canonical_dept(r['dept']),
                                        'active': r.get('active', True) is not False}},
                              upsert=True))
     if ops:
@@ -284,7 +316,7 @@ def parse_excel(file_bytes):
             'date':           date_iso,
             'date_label':     datetime.strptime(date_iso, '%Y-%m-%d').strftime('%d-%m-%Y'),
             'day':            day_name,
-            'dept':           current_dept or 'Unknown',
+            'dept':           canonical_dept(current_dept) or 'Unknown',
             'ticket':         ticket,
             'name':           name,
             'worked_hrs':     worked_hrs,
@@ -768,7 +800,7 @@ def add_employee():
     body = request.get_json(silent=True) or {}
     ticket = str(body.get('employeeId') or body.get('ticket') or '').strip()
     name   = str(body.get('employeeName') or body.get('name') or '').strip()
-    dept   = str(body.get('department') or body.get('dept') or '').strip() or 'Unassigned'
+    dept   = canonical_dept(body.get('department') or body.get('dept')) or 'Unassigned'
     if not ticket or not name:
         return jsonify({"message": "Employee ID and name are required."}), 400
     try:
