@@ -974,15 +974,69 @@ def wa_daily_payload(date):
     label = datetime.strptime(date, '%Y-%m-%d').strftime('%d %b %Y')
     return {'date': date, 'dateLabel': label, 'departments': departments}
 
+def wa_monthly_payload(month):
+    """Last month's summary for every employee (same numbers as the Monthly summary screen),
+    grouped by department in HR's order, for the 1st-of-the-month WhatsApp report."""
+    records_col, _ = get_db()
+    master = get_master()
+    hods = {h['department']: h for h in _wa('wa_hods').find({}, {'_id': 0})}
+    blank = lambda: {'present': 0, 'absent': 0, 'late': 0, 'early': 0, 'short': 0, 'missing': 0, 'hours': 0.0}
+    stats = defaultdict(blank)
+    for r in records_col.find({'date': {'$regex': f'^{month}-'}}, {'_id': 0}):
+        ticket = r.get('ticket')
+        if ticket not in master:
+            continue
+        apply_rules(r, master[ticket]['dept'])
+        s = stats[ticket]
+        if r.get('status') in ('ABSENT', 'NO_PUNCHES'):
+            s['absent'] += 1
+        else:
+            s['present'] += 1
+        s['late'] += (r.get('late_min') or 0) > 0
+        s['early'] += (r.get('early_min') or 0) > 0
+        s['short'] += (r.get('short_min') or 0) > 0
+        s['missing'] += r.get('status') == 'INCOMPLETE'
+        s['hours'] += float(r.get('hrs_decimal') or 0)
+    dates = {d for d in report_dates() if d.startswith(month + '-')}
+    for a in absent_records(dates):
+        stats[a['ticket']]['absent'] += 1
+    by_dept = defaultdict(list)
+    for ticket, e in master.items():
+        s = stats.get(ticket) or blank()
+        by_dept[e['dept']].append({'ticket': ticket, 'name': e['name'], **s, 'hours': round(s['hours'], 1)})
+    order = {d: i for i, d in enumerate(_wa_settings().get('departmentOrder') or [])}
+    departments = []
+    for dept in sorted(by_dept, key=lambda d: (order.get(d, len(order)), not is_office(d), d.lower())):
+        hod = hods.get(dept, {})
+        departments.append({'department': dept, 'groupName': hod.get('groupName', ''),
+                            'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
+                            'employees': sorted(by_dept[dept], key=lambda p: p['name'])})
+    label = datetime.strptime(month, '%Y-%m').strftime('%B %Y')
+    return {'month': month, 'monthLabel': label, 'days': len(dates), 'departments': departments}
+
+def _wa_monthly_due(today):
+    """Last month's report, from the 1st to the 3rd of the month, until the bot has sent it."""
+    day = datetime.strptime(today, '%Y-%m-%d')
+    if day.day > WA_LOOKBACK_DAYS:
+        return None
+    month = (day.replace(day=1) - timedelta(days=1)).strftime('%Y-%m')
+    if _wa('wa_sent').find_one({'month': month}):
+        return None
+    if not any(d.startswith(month + '-') for d in report_dates()):
+        return None
+    return wa_monthly_payload(month)
+
 @app.route('/api/whatsapp/pending', methods=['GET'])
 def wa_pending():
-    """For the bot: settings plus the newest imported report not yet sent (within the lookback window)."""
+    """For the bot: settings plus the newest imported report not yet sent (within the lookback window),
+    and on the first days of a month, last month's summary until it is sent."""
     if not _bot_authorised():
         return jsonify({"message": "Bot token missing or wrong."}), 401
     try:
         settings = _wa_settings()
         sent = set(_wa('wa_sent').distinct('date'))
         today = request.args.get('today') or datetime.utcnow().strftime('%Y-%m-%d')
+        monthly = _wa_monthly_due(today)
         oldest = (datetime.strptime(today, '%Y-%m-%d') - timedelta(days=WA_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
         # A "Send again" request from Settings goes first and ignores the send time.
         resend = _wa('wa_settings').find_one({'_id': 'resend'}) or {}
@@ -993,13 +1047,20 @@ def wa_pending():
             report = {**wa_daily_payload(candidates[-1]), 'sendKey': candidates[-1]} if candidates else None
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
-    return jsonify({'settings': settings, 'report': report})
+    return jsonify({'settings': settings, 'report': report, 'monthly': monthly})
 
 @app.route('/api/whatsapp/sent', methods=['POST'])
 def wa_mark_sent():
     if not _bot_authorised():
         return jsonify({"message": "Bot token missing or wrong."}), 401
-    date = str((request.get_json(silent=True) or {}).get('date', ''))
+    body = request.get_json(silent=True) or {}
+    if 'month' in body:
+        month = str(body['month'])
+        if not re.match(r'^\d{4}-\d{2}$', month):
+            return jsonify({"message": "month must be YYYY-MM"}), 400
+        _wa('wa_sent').update_one({'month': month}, {'$set': {'month': month, 'sentAt': datetime.utcnow()}}, upsert=True)
+        return jsonify({'month': month})
+    date = str(body.get('date', ''))
     if not re.match(r'^\d{4}-\d{2}-\d{2}$', date):
         return jsonify({"message": "date must be YYYY-MM-DD"}), 400
     _wa('wa_sent').update_one({'date': date}, {'$set': {'date': date, 'sentAt': datetime.utcnow()}}, upsert=True)
