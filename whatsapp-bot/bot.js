@@ -126,11 +126,19 @@ function buildMessage(report, only = null, title = '📋 *JPM ATTENDANCE REPORT*
   return { text: lines.join('\n'), mentions: [...mentions] };
 }
 
+/** "01 Dec 2026 – 31 Dec 2026": the first and last report day (or the whole month for an older server). */
+function monthRange(monthly) {
+  if (monthly.fromLabel && monthly.toLabel) return `${monthly.fromLabel} – ${monthly.toLabel}`;
+  const [y, m] = monthly.month.split('-').map(Number);
+  const fmt = (d) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return `${fmt(new Date(y, m - 1, 1))} – ${fmt(new Date(y, m, 0))}`;
+}
+
 /** Last month's summary: one line per employee, the same numbers as the app's Monthly summary screen. */
 function buildMonthlyMessage(monthly, only = null, title = '📊 *JPM MONTHLY ATTENDANCE*') {
   const mentions = new Set();
   const departments = only || monthly.departments;
-  const lines = [title, `📅 ${monthly.monthLabel} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'}`, '',
+  const lines = [title, `📅 ${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'}`, '',
     '✅ Present · ❌ Absent · ⏰ Late · 🏃 Early out', '⌛ Short of 12h · ⚠️ Missing punch · 🕒 Hours'];
   for (const dept of departments) {
     lines.push('', DIVIDER, `🏢 *${dept.department.toUpperCase()}* (${dept.employees.length})`);
@@ -144,7 +152,72 @@ function buildMonthlyMessage(monthly, only = null, title = '📊 *JPM MONTHLY AT
     });
   }
   lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
-  return { text: lines.join('\n'), mentions: [...mentions] };
+  // Sent as table pictures (one per department, long ones split); the text above is the fallback.
+  return { text: lines.join('\n'), mentions: [...mentions], images: monthlyImages(monthly, departments) };
+}
+
+// ── Monthly report as a picture ─────────────────────────────────────────────
+const ROWS_PER_IMAGE = 35;   // more rows than this and WhatsApp shrinks the picture too much to read
+const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** One table picture (as SVG) per department, or per 35 employees; each with its caption and HOD tag. */
+function monthlyImages(monthly, departments) {
+  const images = [];
+  for (const dept of departments) {
+    const chunks = [];
+    for (let i = 0; i < dept.employees.length; i += ROWS_PER_IMAGE) chunks.push(dept.employees.slice(i, i + ROWS_PER_IMAGE));
+    chunks.forEach((rows, part) => {
+      const partLabel = chunks.length > 1 ? ` (${part + 1}/${chunks.length})` : '';
+      const hod = part === 0 && dept.hod.phone ? dept.hod : null;
+      const caption = [`📊 *${dept.department.toUpperCase()} – MONTHLY ATTENDANCE*${partLabel}`, `📅 ${monthRange(monthly)}`,
+        ...(part === 0 && (dept.hod.name || dept.hod.phone) ? [`👤 HOD: ${dept.hod.name || ''}${hod ? ` @${hod.phone}` : ''}`.replace('HOD:  @', 'HOD: @')] : [])].join('\n');
+      images.push({ svg: tableSvg(monthly, dept, rows, part * ROWS_PER_IMAGE, partLabel), caption, mentions: hod ? [jidOf(hod.phone)] : [] });
+    });
+  }
+  return images;
+}
+
+function tableSvg(monthly, dept, rows, offset, partLabel) {
+  const W = 1240, ROW = 52, TOP = 168, FONT = 'Segoe UI, Arial, sans-serif';
+  const cols = [ // [heading, x, align, value, colour when above zero]
+    ['#', 32, 'start', (p, i) => offset + i + 1, null],
+    ['EMPLOYEE', 80, 'start', null, null],
+    ['PRESENT', 520, 'middle', (p) => p.present, '#1f7a52'],
+    ['ABSENT', 620, 'middle', (p) => p.absent, '#c0392b'],
+    ['LATE', 710, 'middle', (p) => p.late, '#b7791f'],
+    ['EARLY OUT', 810, 'middle', (p) => p.early, '#b7791f'],
+    ['SHORT OF 12H', 935, 'middle', (p) => p.short, '#b7791f'],
+    ['MISSING PUNCH', 1070, 'middle', (p) => p.missing, '#c0392b'],
+    ['HOURS', 1185, 'middle', (p) => `${p.hours}`, '#1d2b36'],
+  ];
+  const H = TOP + rows.length * ROW + 64;
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
+    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
+    `<rect width="${W}" height="104" fill="#1f5f4a"/>`,
+    `<text x="32" y="50" font-size="30" font-weight="700" fill="#ffffff">${xml(dept.department.toUpperCase())} · Monthly attendance${xml(partLabel)}</text>`,
+    `<text x="32" y="84" font-size="20" fill="#cfe6dc">${xml(monthRange(monthly))} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees</text>`,
+    `<rect y="104" width="${W}" height="64" fill="#f3f6f5"/>`];
+  for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
+  rows.forEach((p, i) => {
+    const y = TOP + i * ROW;
+    if (i % 2) out.push(`<rect y="${y}" width="${W}" height="${ROW}" fill="#f8faf9"/>`);
+    out.push(`<line x1="0" x2="${W}" y1="${y + ROW}" y2="${y + ROW}" stroke="#e6ecea"/>`);
+    out.push(`<text x="80" y="${y + 24}" font-size="18" font-weight="600" fill="#1d2b36">${xml(p.name)}</text>`,
+      `<text x="80" y="${y + 44}" font-size="14" fill="#7a8a93">${xml(p.ticket)}</text>`);
+    for (const [, x, anchor, value, colour] of cols) {
+      if (!value) continue;
+      const v = value(p, i);
+      const zero = Number(v) === 0;
+      out.push(`<text x="${x}" y="${y + 33}" font-size="19" text-anchor="${anchor}" font-weight="${colour && !zero ? 700 : 400}" fill="${!colour ? '#7a8a93' : zero ? '#b8c4ca' : colour}">${xml(v)}</text>`);
+    }
+  });
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
+  return out.join('');
+}
+
+async function svgToPng(svg) {
+  const sharp = require('sharp'); // comes with the WhatsApp library
+  return sharp(Buffer.from(svg), { density: 144 }).png().toBuffer();
 }
 
 const norm = (name) => String(name || '').trim().toLowerCase();
@@ -194,10 +267,27 @@ async function deliver(deliveries, key, findGroup, describe) {
     const sent = readSent();
     // Each group is remembered on its own, so a retry never posts twice to a group that already has it.
     if (sent.includes(sentKey) || (delivery.main && sent.includes(key))) continue;
-    const { text, mentions } = delivery.message;
-    await sock.sendMessage(group.id, { text, mentions });
-    writeSent([...sent, sentKey]);
-    log(`${describe(delivery)} to "${group.subject}" (${mentions.length} tagged).`);
+    const { text, mentions, images } = delivery.message;
+    let pictures = null;
+    if (images?.length) {
+      try {
+        pictures = await Promise.all(images.map(async (img) => ({ ...img, png: await svgToPng(img.svg) })));
+      } catch (error) {
+        log('Could not draw the report picture, sending it as text instead:', error.message);
+      }
+    }
+    if (pictures) {
+      for (const [i, pic] of pictures.entries()) {
+        const picKey = `${sentKey}#${i}`; // a retry after a half-finished send skips the pictures already posted
+        if (readSent().includes(picKey)) continue;
+        await sock.sendMessage(group.id, { image: pic.png, caption: pic.caption, mentions: pic.mentions });
+        writeSent([...readSent(), picKey]);
+      }
+    } else {
+      await sock.sendMessage(group.id, { text, mentions });
+    }
+    writeSent([...readSent(), sentKey]);
+    log(`${describe(delivery)} to "${group.subject}"${pictures ? ` as ${pictures.length} picture${pictures.length > 1 ? 's' : ''}` : ''} (${mentions.length} tagged).`);
   }
   return missing;
 }
@@ -211,7 +301,17 @@ async function tick() {
       if (!report) console.log('No unsent daily report in the last few days.');
       else for (const d of planDeliveries(settings, report)) console.log(`\n===== to group "${d.name}" =====\n${d.message.text}`);
       if (monthly) {
-        for (const d of planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE')) console.log(`\n===== monthly, to group "${d.name}" =====\n${d.message.text}`);
+        // The pictures are saved in the preview folder so they can be opened and checked.
+        const folder = path.join(__dirname, 'preview');
+        fs.mkdirSync(folder, { recursive: true });
+        for (const d of planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE')) {
+          console.log(`\n===== monthly, to group "${d.name}" =====`);
+          for (const [i, img] of d.message.images.entries()) {
+            const file = path.join(folder, `${d.key.replace(/[^a-z0-9]+/g, '-')}-${i + 1}.png`);
+            fs.writeFileSync(file, await svgToPng(img.svg));
+            console.log(`${img.caption}\n  picture: ${file}`);
+          }
+        }
       }
       process.exit(0);
     }
@@ -234,10 +334,10 @@ async function tick() {
     }
 
     // On the 1st of the month (or the next days, if this PC was off), last month's summary.
-    if (monthly && localTime() >= settings.sendTime) {
+    if (monthly && (monthly.resend || localTime() >= settings.sendTime)) { // "Send again" goes out straight away
       const deliveries = planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE');
-      const notFound = await deliver(deliveries, `month:${monthly.month}`, findGroup,
-        (d) => `Sent ${monthly.monthLabel} monthly ${d.main ? 'report' : 'department report'}`);
+      const notFound = await deliver(deliveries, monthly.sendKey || `month:${monthly.month}`, findGroup,
+        (d) => `${monthly.resend ? 'Re-sent' : 'Sent'} ${monthly.monthLabel} monthly ${d.main ? 'report' : 'department report'}`);
       notFound.forEach((n) => missing.add(n));
       if (deliveries.length && !notFound.length) await api('/api/whatsapp/sent', { method: 'POST', body: JSON.stringify({ month: monthly.month }) });
     }

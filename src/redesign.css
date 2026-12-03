@@ -400,6 +400,11 @@ button.timeline-stat.active .timeline-stat-icon { background: var(--green); colo
 .wa-input-icon input { padding-left: 36px; }
 
 /* Delivery */
+.wa-monthly { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(150px, 200px) auto; align-items: end; gap: 16px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line, #e6ecea); }
+.wa-monthly-text { display: flex; gap: 10px; align-items: flex-start; color: #1f5f4a; }
+.wa-monthly-text strong { display: block; color: var(--ink, #1d2b36); font-size: 14px; }
+.wa-monthly-text small { display: block; color: var(--muted, #6b7b85); font-size: 12.5px; margin-top: 2px; }
+@media (max-width: 760px) { .wa-monthly { grid-template-columns: 1fr; } }
 .wa-delivery { display: grid; grid-template-columns: auto minmax(220px, 1.6fr) minmax(150px, .8fr) auto; align-items: end; gap: 16px; }
 .wa-save { height: 40px; min-width: 96px; }
 .wa-toggle { display: flex; align-items: center; gap: 12px; height: 40px; padding-right: 8px; cursor: pointer; }

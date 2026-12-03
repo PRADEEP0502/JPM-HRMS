@@ -13,3 +13,4 @@ output/
 
 # Office server: real settings never go into git
 settings.env
+whatsapp-bot/preview/

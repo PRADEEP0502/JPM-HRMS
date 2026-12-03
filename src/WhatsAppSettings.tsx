@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Clock, MessageCircle, RefreshCw, Search, Send, Users } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, Clock, MessageCircle, RefreshCw, Search, Send, Users } from 'lucide-react';
 import { apiRequest } from './api';
 import type { Employee } from './data';
 
@@ -37,6 +37,10 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
   const [phoneDrafts, setPhoneDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [saving, setSaving] = useState('');
+  const [resendMonth, setResendMonth] = useState(() => {
+    const d = new Date(); d.setDate(0); // last day of last month
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [query, setQuery] = useState('');
   const [orderChanged, setOrderChanged] = useState(false);
 
@@ -97,6 +101,9 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
   const sendAgain = () => run('resend', async () => {
     await apiRequest('/api/whatsapp/resend', auth, { method: 'POST', body: '{}' });
   }, 'Sending again. The bot posts it to the group within a minute.');
+  const sendMonthAgain = () => run('month-resend', async () => {
+    await apiRequest('/api/whatsapp/monthly-resend', auth, { method: 'POST', body: JSON.stringify({ month: resendMonth }) });
+  }, 'Monthly report queued. The bot posts the pictures to the groups within a minute.');
   const saveHod = (department: string) => run(`hod-${department}`, async () => {
     const saved = await apiRequest<{ name: string; phone: string; groupName: string }>('/api/whatsapp/hods', auth, { method: 'PUT', body: JSON.stringify({ department, ...hodDrafts[department] }) });
     setHodDrafts((current) => ({ ...current, [department]: { name: saved.name, phone: saved.phone ? displayPhone(saved.phone) : '', groupName: saved.groupName ?? '' } }));
@@ -158,6 +165,11 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
           <label className="wa-field wa-field-wide">WhatsApp group name<span className="wa-input-icon"><Users size={15} /><input value={form.groupName} maxLength={100} placeholder="Exact group name, e.g. JPM Attendance" onChange={(event) => setForm({ ...form, groupName: event.target.value })} /></span></label>
           <label className="wa-field">Send time<span className="wa-input-icon"><Clock size={15} /><input type="time" value={form.sendTime} onChange={(event) => setForm({ ...form, sendTime: event.target.value })} /></span></label>
           <button className="button-primary wa-save" disabled={saving === 'settings'} onClick={() => void saveSettings()}>{saving === 'settings' ? 'Saving…' : 'Save'}</button>
+        </div>
+        <div className="wa-monthly">
+          <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Monthly report</strong><small>Table pictures for every employee, sent to each department group on the 1st of every month.</small></div></div>
+          <label className="wa-field">Month<input type="month" value={resendMonth} onChange={(event) => setResendMonth(event.target.value)} /></label>
+          <button className="button-secondary" disabled={saving === 'month-resend' || !form.enabled || !resendMonth} title={form.enabled ? 'Post this month's summary pictures to the groups now' : 'Turn on alerts first'} onClick={() => void sendMonthAgain()}><Send size={14} /> {saving === 'month-resend' ? 'Sending…' : 'Send now'}</button>
         </div>
         {message && <p className={`wa-message ${message.error ? 'form-error' : 'form-success'}`}>{message.text}</p>}
       </div>

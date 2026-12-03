@@ -1012,10 +1012,17 @@ def wa_monthly_payload(month):
                             'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
                             'employees': sorted(by_dept[dept], key=lambda p: p['name'])})
     label = datetime.strptime(month, '%Y-%m').strftime('%B %Y')
-    return {'month': month, 'monthLabel': label, 'days': len(dates), 'departments': departments}
+    day_label = lambda d: datetime.strptime(d, '%Y-%m-%d').strftime('%d %b %Y')
+    return {'month': month, 'monthLabel': label, 'days': len(dates),
+            'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
+            'departments': departments}
 
 def _wa_monthly_due(today):
-    """Last month's report, from the 1st to the 3rd of the month, until the bot has sent it."""
+    """Last month's report, from the 1st to the 3rd of the month, until the bot has sent it.
+    A 'Send monthly report again' request from Settings goes first, on any day."""
+    again = _wa('wa_settings').find_one({'_id': 'monthly_resend'}) or {}
+    if again.get('month'):
+        return {**wa_monthly_payload(again['month']), 'sendKey': again.get('key'), 'resend': True}
     day = datetime.strptime(today, '%Y-%m-%d')
     if day.day > WA_LOOKBACK_DAYS:
         return None
@@ -1024,7 +1031,7 @@ def _wa_monthly_due(today):
         return None
     if not any(d.startswith(month + '-') for d in report_dates()):
         return None
-    return wa_monthly_payload(month)
+    return {**wa_monthly_payload(month), 'sendKey': f'month:{month}'}
 
 @app.route('/api/whatsapp/pending', methods=['GET'])
 def wa_pending():
@@ -1059,6 +1066,7 @@ def wa_mark_sent():
         if not re.match(r'^\d{4}-\d{2}$', month):
             return jsonify({"message": "month must be YYYY-MM"}), 400
         _wa('wa_sent').update_one({'month': month}, {'$set': {'month': month, 'sentAt': datetime.utcnow()}}, upsert=True)
+        _wa('wa_settings').delete_one({'_id': 'monthly_resend', 'month': month})
         return jsonify({'month': month})
     date = str(body.get('date', ''))
     if not re.match(r'^\d{4}-\d{2}-\d{2}$', date):
@@ -1084,6 +1092,22 @@ def wa_resend():
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
     return jsonify({'date': date})
+
+@app.route('/api/whatsapp/monthly-resend', methods=['POST'])
+def wa_monthly_resend():
+    """Settings 'Send monthly report again': post a month's summary pictures once more (default: last month)."""
+    month = str((request.get_json(silent=True) or {}).get('month') or
+                (datetime.utcnow().replace(day=1) - timedelta(days=1)).strftime('%Y-%m'))
+    if not re.match(r'^\d{4}-\d{2}$', month):
+        return jsonify({"message": "Month must be YYYY-MM."}), 400
+    try:
+        if not any(d.startswith(month + '-') for d in report_dates()):
+            return jsonify({"message": f"No imported reports for {month}."}), 404
+        key = f"month:{month}#resend-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}"
+        _wa('wa_settings').update_one({'_id': 'monthly_resend'}, {'$set': {'month': month, 'key': key}}, upsert=True)
+    except Exception as e:
+        return jsonify({"message": f"DB error: {e}"}), 500
+    return jsonify({'month': month})
 
 @app.route('/api/whatsapp/heartbeat', methods=['POST'])
 def wa_heartbeat():
