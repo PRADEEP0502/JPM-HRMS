@@ -1507,13 +1507,24 @@ function EmployeeTimeline({ employee, records, month, onClose, onMarkLeft }: {
     { key: 'all', label: 'Total hours', value: `${totalHours.toFixed(1)}h`, note: presentDays ? `avg ${(totalHours / presentDays).toFixed(1)}h a day` : undefined, icon: Activity },
   ];
   const shown = filter ? records.filter(dayFilters[filter].test) : [];
+  const attendanceRate = records.length ? Math.round((presentDays / records.length) * 100) : 0;
   const toggle = (key: DayFilter) => setFilter((current) => current === key ? null : key);
   return <div className="modal-backdrop timeline-print-root" onClick={onClose}>
     <section className="import-modal timeline-modal" role="dialog" aria-modal="true" aria-labelledby="timeline-title" onClick={(event) => event.stopPropagation()}>
-      <div className="modal-top no-print"><div className="modal-icon"><Fingerprint size={19} /></div><button className="icon-button" onClick={onClose} aria-label="Close employee timeline"><X size={18} /></button></div>
-      <h2 id="timeline-title">{employee.name}</h2>
-      <p className="modal-description">{employee.id} · {employee.department} · {employee.title}</p>
-      <p className="timeline-range">{monthLabel} summary · {pluralDays(records.length, 'day')} recorded</p>
+      <header className="timeline-head">
+        <div className={`employee-avatar timeline-avatar ${employee.color}`}>{employee.initials}</div>
+        <div className="timeline-id">
+          <h2 id="timeline-title">{employee.name}</h2>
+          <p className="modal-description">{employee.id} · {employee.department} · {employee.title}</p>
+          <p className="timeline-range">{monthLabel} summary · {pluralDays(records.length, 'day')} recorded</p>
+        </div>
+        {records.length > 0 && <div className={`timeline-rate ${attendanceRate >= 90 ? 'good' : attendanceRate >= 75 ? 'fair' : 'low'}`}><strong>{attendanceRate}%</strong><small>attendance</small></div>}
+        <div className="timeline-head-actions no-print">
+          {onMarkLeft && <button className="button-secondary timeline-left-button" onClick={() => onMarkLeft(employee)}><UserMinus size={15} /> Mark as left</button>}
+          {records.length > 0 && <button className="button-secondary" onClick={() => window.print()}><Printer size={15} /> Print</button>}
+          <button className="icon-button" onClick={onClose} aria-label="Close employee timeline"><X size={18} /></button>
+        </div>
+      </header>
       {!records.length ? <div className="workspace-empty"><strong>No records this month</strong><p>No attendance is available for {employee.name} in {monthLabel}.</p></div> : <>
         <div className="timeline-stats">
           {stats.map((stat) => <button type="button" className={`timeline-stat ${filter === stat.key ? 'active' : ''}`} key={stat.label} onClick={() => toggle(stat.key)} aria-pressed={filter === stat.key}><span className="timeline-stat-label"><i className="timeline-stat-icon"><stat.icon size={15} /></i>{stat.label}</span><strong>{stat.value}</strong>{stat.note && <small>{stat.note}</small>}{stat.sub && <small>{stat.sub}</small>}</button>)}
@@ -1525,20 +1536,19 @@ function EmployeeTimeline({ employee, records, month, onClose, onMarkLeft }: {
         {!shown.length ? <p className="form-hint">No days to show.</p> : <div className="day-list-scroll"><table className="day-list">
           <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>Late</th><th>Notes</th><th>Punches</th></tr></thead>
           <tbody>
-            {shown.map((record) => <tr key={`${record.employeeId}-${record.date}`}>
+            {shown.map((record) => <tr key={`${record.employeeId}-${record.date}`} className={`row-${statusClass[record.status]}`}>
               <td className="day-list-date">{new Date(`${record.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}</td>
               <td><span className={`status-pill ${statusClass[record.status]}`}><i />{record.status}</span></td>
               <td>{record.firstIn || '—'}</td>
               <td>{record.lastOut || '—'}</td>
-              <td>{record.hours ? `${record.hours.toFixed(1)}h` : '—'}</td>
+              <td>{record.hours ? <span className="day-hours"><b>{record.hours.toFixed(1)}h</b><span className="day-hours-bar" title="Hours out of 12"><i className={record.hours >= 12 ? 'full' : ''} style={{ width: `${Math.min(100, (record.hours / 12) * 100)}%` }} /></span></span> : '—'}</td>
               <td className={record.lateMinutes ? 'warn' : ''}>{record.lateMinutes ? `${record.lateMinutes}m` : '—'}</td>
-              <td className="day-list-notes">{[record.shortMinutes ? `${formatMinutes(record.shortMinutes)} short of 12h` : '', record.earlyMinutes ? `${record.earlyMinutes}m early out` : ''].filter(Boolean).join(' · ') || '—'}</td>
+              <td className={`day-list-notes ${record.shortMinutes || record.earlyMinutes ? '' : 'empty'}`}>{[record.shortMinutes ? `${formatMinutes(record.shortMinutes)} short of 12h` : '', record.earlyMinutes ? `${record.earlyMinutes}m early out` : ''].filter(Boolean).join(' · ') || '—'}</td>
               <td>{record.punches?.length ? <div className="day-card-punches">{record.punches.map((punch) => <span key={`${punch.sequence}-${punch.time}-${punch.type}`} className={`punch-type ${punch.type.toLowerCase()}`}>{punch.type} {punchTime(punch.time)}</span>)}</div> : '—'}</td>
             </tr>)}
           </tbody>
         </table></div>}
       </div>}
-      <div className="modal-actions no-print">{onMarkLeft && <button className="button-secondary timeline-left-button" onClick={() => onMarkLeft(employee)}><UserMinus size={16} /> Mark as left</button>}{records.length > 0 && <button className="button-secondary" onClick={() => window.print()}><Printer size={16} /> Print summary</button>}<button className="button-secondary" onClick={onClose}>Close</button></div>
     </section>
   </div>;
 }
