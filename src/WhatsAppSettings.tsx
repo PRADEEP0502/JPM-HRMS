@@ -169,7 +169,7 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
         <div className="wa-monthly">
           <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Monthly report</strong><small>Table pictures for every employee, sent to each department group on the 1st of every month.</small></div></div>
           <label className="wa-field">Month<input type="month" value={resendMonth} onChange={(event) => setResendMonth(event.target.value)} /></label>
-          <button className="button-secondary" disabled={saving === 'month-resend' || !form.enabled || !resendMonth} title={form.enabled ? 'Post this month's summary pictures to the groups now' : 'Turn on alerts first'} onClick={() => void sendMonthAgain()}><Send size={14} /> {saving === 'month-resend' ? 'Sending…' : 'Send now'}</button>
+          <button className="button-secondary" disabled={saving === 'month-resend' || !form.enabled || !resendMonth} title={form.enabled ? 'Post the summary pictures for this month to the groups now' : 'Turn on alerts first'} onClick={() => void sendMonthAgain()}><Send size={14} /> {saving === 'month-resend' ? 'Sending…' : 'Send now'}</button>
         </div>
         {message && <p className={`wa-message ${message.error ? 'form-error' : 'form-success'}`}>{message.text}</p>}
       </div>
