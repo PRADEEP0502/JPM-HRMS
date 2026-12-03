@@ -484,3 +484,5 @@ button.timeline-stat.active .timeline-stat-icon { background: var(--green); colo
   .wa-dept-rank { grid-row: span 4; align-self: start; }
   .wa-order-strip { flex-direction: column; gap: 8px; }
 }
+.modal-actions .timeline-left-button { margin-right: auto; color: #b42318; border-color: #f3d0cc; }
+.modal-actions .timeline-left-button:hover { background: #fdf1ef; }

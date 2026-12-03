@@ -71,6 +71,7 @@ def _seed_employee_master():
     """Sync employee_master.json into Mongo on startup.
     For every employee listed in the file, the file's name, department and active flag win
     (so a department change or "active": false in the file reaches the live DB).
+    An employee marked as left in the app stays left, unless the file itself says "active".
     Employees added from the app that are not in the file are left untouched."""
     col = _db['employee_master']
     col.create_index([('ticket', ASCENDING)], unique=True)
@@ -81,10 +82,13 @@ def _seed_employee_master():
     ops = []
     for r in rows:
         ticket = str(r['ticket']).strip()
-        ops.append(UpdateOne({'ticket': ticket},
-                             {'$set': {'ticket': ticket, 'name': r['name'].strip(), 'dept': canonical_dept(r['dept']),
-                                       'active': r.get('active', True) is not False}},
-                             upsert=True))
+        fields = {'ticket': ticket, 'name': r['name'].strip(), 'dept': canonical_dept(r['dept'])}
+        update = {'$set': fields}
+        if 'active' in r:
+            fields['active'] = r['active'] is not False
+        else:
+            update['$setOnInsert'] = {'active': True}
+        ops.append(UpdateOne({'ticket': ticket}, update, upsert=True))
     if ops:
         col.bulk_write(ops, ordered=False)
 
@@ -585,6 +589,9 @@ def get_records():
     # Show the master department (not the report's) and apply the missing-punch / short-hours
     # rules for that department — works for reports imported before these rules existed too.
     master = get_master()
+    left = set(_db['employee_master'].distinct('ticket', {'active': False}))
+    if left:   # people who left are not shown at all (their records stay in the database)
+        recs = [r for r in recs if r.get('ticket') not in left]
     for r in recs:
         if r.get('ticket') in master:
             r['dept'] = master[r['ticket']]['dept']
@@ -744,6 +751,7 @@ def get_employees():
         return jsonify({"error": str(e)}), 500
 
     master = get_master()   # master department wins over the report's department
+    left = set(_db['employee_master'].distinct('ticket', {'active': False}))   # people who left are not listed
     match = {}
     if request.args.get('dept'): match['dept'] = request.args.get('dept')
 
@@ -764,6 +772,8 @@ def get_employees():
     ]
     result = []
     for e in records_col.aggregate(pipeline):
+        if e['_id'] in left:
+            continue
         days     = e['days'] or 1
         late_pct = round(e['late_days'] / days * 100)
         status   = ('Chronic Late' if late_pct >= 75 else
@@ -803,14 +813,30 @@ def add_employee():
     dept   = canonical_dept(body.get('department') or body.get('dept')) or 'Unassigned'
     if not ticket or not name:
         return jsonify({"message": "Employee ID and name are required."}), 400
+    active = str(body.get('employmentStatus') or 'ACTIVE').upper() != 'INACTIVE'
     try:
         get_db()
         _db['employee_master'].update_one({'ticket': ticket},
-            {'$set': {'ticket': ticket, 'name': name, 'dept': dept, 'active': True}}, upsert=True)
+            {'$set': {'ticket': ticket, 'name': name, 'dept': dept, 'active': active}}, upsert=True)
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
     return jsonify({"employeeId": ticket, "employeeName": name, "department": dept,
-                    "designation": None, "shift": None, "joiningDate": None, "employmentStatus": "ACTIVE"})
+                    "designation": None, "shift": None, "joiningDate": None,
+                    "employmentStatus": "ACTIVE" if active else "INACTIVE"})
+
+@app.route('/api/employees/<ticket>/status', methods=['PUT'])
+def put_employee_status(ticket):
+    """Mark an employee as left (active: false) or back at work. Someone who left is no longer
+    counted absent, listed, or put in the WhatsApp reports; their old punches are kept."""
+    active = (request.get_json(silent=True) or {}).get('active') is not False
+    try:
+        get_db()
+        result = _db['employee_master'].update_one({'ticket': str(ticket).strip()}, {'$set': {'active': active}})
+    except Exception as e:
+        return jsonify({"message": f"DB error: {e}"}), 500
+    if not result.matched_count:
+        return jsonify({"message": "Employee not found in the master list."}), 404
+    return jsonify({'ticket': ticket, 'active': active})
 
 @app.route('/reset', methods=['DELETE'])
 @app.route('/api/reset', methods=['DELETE'])

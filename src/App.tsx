@@ -4,7 +4,7 @@ import {
   ChevronLeft, ChevronRight, Clock3, Download, FileUp, Filter, LayoutDashboard, LogOut,
   Menu, MoreHorizontal, Search, Settings, ShieldCheck, Sparkles, Users, X,
   BriefcaseBusiness, ChartNoAxesCombined, FileBarChart, Fingerprint,
-  CalendarClock, CircleAlert, CircleCheck, UserPlus, KeyRound, Timer, FileSpreadsheet, SlidersHorizontal, Leaf, Printer,
+  CalendarClock, CircleAlert, CircleCheck, UserPlus, UserMinus, KeyRound, Timer, FileSpreadsheet, SlidersHorizontal, Leaf, Printer,
 } from 'lucide-react';
 import { WhatsAppSettings } from './WhatsAppSettings';
 import {
@@ -514,6 +514,21 @@ function App() {
     }
     setAuthError('');
     setNotice('Signed out. API credentials were cleared from this session.');
+  };
+  // "Left the company": no longer listed, counted absent or put in the WhatsApp reports (records are kept).
+  const markEmployeeLeft = async (employee: Employee) => {
+    if (!authHeader) { setAuthOpen(true); return; }
+    if (!window.confirm(`Mark ${employee.name} (${employee.id}) as left?
+
+They will no longer show in the lists, be counted absent, or appear in the WhatsApp reports. Their old attendance stays saved. To bring them back, add the employee again with the same ID.`)) return;
+    try {
+      await apiRequest(`/api/employees/${encodeURIComponent(employee.id)}/status`, authHeader, { method: 'PUT', body: JSON.stringify({ active: false }) });
+      setSelectedEmployee(null);
+      setRefreshKey((key) => key + 1);
+      showNotice(`${employee.name} marked as left.`);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not mark the employee as left.');
+    }
   };
   const saveEmployee = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1086,7 +1101,7 @@ function App() {
           </section>
         </div>;
       })()}
-      {selectedEmployee && <EmployeeTimeline employee={employees.find((employee) => employee.id === selectedEmployee)} month={selectedDate.slice(0, 7)} records={attendanceRecords.filter((record) => record.employeeId === selectedEmployee && record.date.startsWith(selectedDate.slice(0, 7))).sort((a, b) => b.date.localeCompare(a.date))} onClose={() => setSelectedEmployee(null)} />}
+      {selectedEmployee && <EmployeeTimeline employee={employees.find((employee) => employee.id === selectedEmployee)} month={selectedDate.slice(0, 7)} records={attendanceRecords.filter((record) => record.employeeId === selectedEmployee && record.date.startsWith(selectedDate.slice(0, 7))).sort((a, b) => b.date.localeCompare(a.date))} onClose={() => setSelectedEmployee(null)} onMarkLeft={authHeader ? markEmployeeLeft : undefined} />}
     </div>
   );
 }
@@ -1463,11 +1478,12 @@ const dayFilters: Record<DayFilter, { title: string; test: (record: AttendanceRe
 
 const punchTime = (time: string) => new Date(time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
-function EmployeeTimeline({ employee, records, month, onClose }: {
+function EmployeeTimeline({ employee, records, month, onClose, onMarkLeft }: {
   employee?: Employee;
   records: AttendanceRecord[];
   month: string;
   onClose: () => void;
+  onMarkLeft?: (employee: Employee) => void;
 }) {
   const [filter, setFilter] = useState<DayFilter | null>(null);
   if (!employee) return null;
@@ -1518,7 +1534,7 @@ function EmployeeTimeline({ employee, records, month, onClose }: {
           </tbody>
         </table></div>}
       </div>}
-      <div className="modal-actions no-print">{records.length > 0 && <button className="button-secondary" onClick={() => window.print()}><Printer size={16} /> Print summary</button>}<button className="button-secondary" onClick={onClose}>Close</button></div>
+      <div className="modal-actions no-print">{onMarkLeft && <button className="button-secondary timeline-left-button" onClick={() => onMarkLeft(employee)}><UserMinus size={16} /> Mark as left</button>}{records.length > 0 && <button className="button-secondary" onClick={() => window.print()}><Printer size={16} /> Print summary</button>}<button className="button-secondary" onClick={onClose}>Close</button></div>
     </section>
   </div>;
 }
