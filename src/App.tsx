@@ -1502,20 +1502,21 @@ function EmployeeTimeline({ employee, records, month, onClose }: {
       </>}
       {filter && <div className="timeline-records no-print">
         <div className="timeline-filter-heading"><strong>{dayFilters[filter].title} · {shown.length}</strong>{filter !== 'all' && <button type="button" onClick={() => setFilter('all')}>Show all days</button>}</div>
-        {!shown.length ? <p className="form-hint">No days to show.</p> : <div className="day-card-grid">
-          {shown.map((record) => <article className="day-card" key={`${record.employeeId}-${record.date}`}>
-            <div className="day-card-top"><strong>{new Date(`${record.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}</strong><span className={`status-pill ${statusClass[record.status]}`}><i />{record.status}</span></div>
-            <dl>
-              <div><dt>In</dt><dd>{record.firstIn || '—'}</dd></div>
-              <div><dt>Out</dt><dd>{record.lastOut || '—'}</dd></div>
-              <div><dt>Hours</dt><dd>{record.hours ? `${record.hours.toFixed(1)}h` : '—'}</dd></div>
-              <div><dt>Late</dt><dd className={record.lateMinutes ? 'warn' : ''}>{record.lateMinutes ? `${record.lateMinutes}m` : '—'}</dd></div>
-            </dl>
-            {record.shortMinutes ? <p className="day-card-note">{formatMinutes(record.shortMinutes)} short of 12h</p> : null}
-            {record.earlyMinutes ? <p className="day-card-note">{record.earlyMinutes}m early out</p> : null}
-            {record.punches?.length ? <div className="day-card-punches">{record.punches.map((punch) => <span key={`${punch.sequence}-${punch.time}-${punch.type}`} className={`punch-type ${punch.type.toLowerCase()}`}>{punch.type} {punchTime(punch.time)}</span>)}</div> : null}
-          </article>)}
-        </div>}
+        {!shown.length ? <p className="form-hint">No days to show.</p> : <div className="day-list-scroll"><table className="day-list">
+          <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>Late</th><th>Notes</th><th>Punches</th></tr></thead>
+          <tbody>
+            {shown.map((record) => <tr key={`${record.employeeId}-${record.date}`}>
+              <td className="day-list-date">{new Date(`${record.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}</td>
+              <td><span className={`status-pill ${statusClass[record.status]}`}><i />{record.status}</span></td>
+              <td>{record.firstIn || '—'}</td>
+              <td>{record.lastOut || '—'}</td>
+              <td>{record.hours ? `${record.hours.toFixed(1)}h` : '—'}</td>
+              <td className={record.lateMinutes ? 'warn' : ''}>{record.lateMinutes ? `${record.lateMinutes}m` : '—'}</td>
+              <td className="day-list-notes">{[record.shortMinutes ? `${formatMinutes(record.shortMinutes)} short of 12h` : '', record.earlyMinutes ? `${record.earlyMinutes}m early out` : ''].filter(Boolean).join(' · ') || '—'}</td>
+              <td>{record.punches?.length ? <div className="day-card-punches">{record.punches.map((punch) => <span key={`${punch.sequence}-${punch.time}-${punch.type}`} className={`punch-type ${punch.type.toLowerCase()}`}>{punch.type} {punchTime(punch.time)}</span>)}</div> : '—'}</td>
+            </tr>)}
+          </tbody>
+        </table></div>}
       </div>}
       <div className="modal-actions no-print">{records.length > 0 && <button className="button-secondary" onClick={() => window.print()}><Printer size={16} /> Print summary</button>}<button className="button-secondary" onClick={onClose}>Close</button></div>
     </section>

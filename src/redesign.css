@@ -310,6 +310,19 @@ button.timeline-stat.active { border-color: var(--green); box-shadow: 0 0 0 2px 
 .day-card dd.warn { color: #b45309; }
 .day-card-note { margin: 8px 0 0; padding: 3px 8px; border-radius: 6px; background: #ffedd5; color: #9a3412; font-size: 12px; font-weight: 600; }
 .day-card-punches { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+/* Days list in the employee summary: one row per day, soft alternating row colours */
+.day-list-scroll { overflow-x: auto; border: 1px solid #e3ebe7; border-radius: 12px; }
+.day-list { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.day-list th { padding: 9px 12px; background: #eef4f1; color: #5b6b75; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; text-align: left; white-space: nowrap; }
+.day-list td { padding: 9px 12px; border-top: 1px solid #edf2ef; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.day-list tbody tr:nth-child(odd) td { background: #ffffff; }
+.day-list tbody tr:nth-child(even) td { background: #f5f9f7; }
+.day-list tbody tr:hover td { background: #eaf3ee; }
+.day-list .day-list-date { font-weight: 600; }
+.day-list td.warn { color: #b45309; font-weight: 600; }
+.day-list .day-list-notes { color: #9a3412; font-size: 12.5px; white-space: normal; }
+.day-list .status-pill { font-size: 11px; }
+.day-list .day-card-punches { margin-top: 0; flex-wrap: nowrap; }
 .day-card-punches .punch-type { font-size: 11px; padding: 2px 6px; border-radius: 5px; }
 
 /* Premium single-colour summary cards */
