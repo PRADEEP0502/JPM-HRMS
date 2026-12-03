@@ -486,3 +486,8 @@ button.timeline-stat.active .timeline-stat-icon { background: var(--green); colo
 }
 .modal-actions .timeline-left-button { margin-right: auto; color: #b42318; border-color: #f3d0cc; }
 .modal-actions .timeline-left-button:hover { background: #fdf1ef; }
+/* Employee summary popup fills the screen, so the day list fits without side-scrolling */
+.modal-backdrop .timeline-modal { width: calc(100vw - 36px); max-width: none; height: calc(100vh - 36px); max-height: none; }
+.modal-backdrop .timeline-modal .timeline-records { max-height: none; overflow: visible; }
+.modal-backdrop .timeline-modal .timeline-stats { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media print { .modal-backdrop .timeline-modal { width: 100%; height: auto; } }

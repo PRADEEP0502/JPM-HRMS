@@ -1177,8 +1177,12 @@ function WorkspaceView({
   };
   const query = search.trim().toLowerCase();
   const departmentOptions = [...new Set(employees.map((employee) => employee.department))].sort();
+  // Employees page: search plus the same Department / Status filters as Attendance (status on the chosen date)
+  const employeeStatus = (employeeId: string) => records.find((item) => item.employeeId === employeeId)?.status ?? 'No record';
   const filteredEmployees = employees.filter((employee) =>
-    [employee.name, employee.id, employee.department, employee.title].some((value) => value.toLowerCase().includes(query)),
+    [employee.name, employee.id, employee.department, employee.title].some((value) => value.toLowerCase().includes(query))
+    && (departmentFilter === 'All departments' || employee.department === departmentFilter)
+    && (statusFilter === 'All statuses' || employeeStatus(employee.id).toLowerCase() === statusFilter.toLowerCase()),
   );
   const filteredRecords = records.filter((record) => {
     const employee = getEmployee(record.employeeId);
@@ -1276,8 +1280,8 @@ function WorkspaceView({
     {!['Settings', 'Leave management', 'Shift & schedule'].includes(view) && <div className="workspace-date-toolbar">
       <div className="date-nav"><CalendarDays size={15} /><input type="date" value={selectedDate} aria-label="Workspace attendance date" onChange={(event) => onDateChange(event.target.value)} /></div>
       {['Attendance', 'Employees', 'Alerts & notifications'].includes(view) && <label className="table-search workspace-search"><Search size={15} /><input value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder={view === 'Employees' ? 'Search employee directory' : 'Search attendance records'} /></label>}
-      {view === 'Attendance' && <label className="filter-select"><Filter size={14} /><select value={departmentFilter} onChange={(event) => { setDepartmentFilter(event.target.value); setTablePage(1); }}><option>All departments</option>{departmentOptions.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>}
-      {view === 'Attendance' && <label className="filter-select status-filter"><SlidersHorizontal size={14} /><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setTablePage(1); }}><option>All statuses</option>{['Present', 'Late', 'Absent', 'On duty', 'Early out', 'Short hours', 'Missing punch', 'No punching'].map((status) => <option key={status}>{status}</option>)}</select><ChevronDown size={13} /></label>}
+      {['Attendance', 'Employees'].includes(view) && <label className="filter-select"><Filter size={14} /><select value={departmentFilter} onChange={(event) => { setDepartmentFilter(event.target.value); setTablePage(1); }}><option>All departments</option>{departmentOptions.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>}
+      {['Attendance', 'Employees'].includes(view) && <label className="filter-select status-filter"><SlidersHorizontal size={14} /><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setTablePage(1); }}><option>All statuses</option>{['Present', 'Late', 'Absent', 'On duty', 'Early out', 'Short hours', 'Missing punch', 'No punching', ...(view === 'Employees' ? ['No record'] : [])].map((status) => <option key={status}>{status}</option>)}</select><ChevronDown size={13} /></label>}
       <span className="workspace-date-label">{view === 'Employees' ? `${filteredEmployees.length} employees` : `${records.length} records · ${formatDate(selectedDate)}`}</span>
     </div>}
 
