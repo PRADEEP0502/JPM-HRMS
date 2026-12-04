@@ -144,7 +144,8 @@ function buildMessage(report, only = null, title = '📋 *JPM ATTENDANCE REPORT*
     }
   }
   lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
-  return { text: lines.join('\n'), mentions: [...mentions] };
+  // Sent as pictures (overview + one per department); the text above is the fallback.
+  return { text: lines.join('\n'), mentions: [...mentions], images: dailyImages(report, departments, title) };
 }
 
 /** "01 Dec 2026 – 31 Dec 2026": the first and last report day (or the whole month for an older server). */
@@ -198,8 +199,140 @@ function monthlyImages(monthly, departments) {
   return images;
 }
 
+// The company logo (whatsapp-bot/logo.png), shown small at the top left of every report picture.
+const LOGO = (() => {
+  try { return `data:image/png;base64,${fs.readFileSync(path.join(__dirname, 'logo.png')).toString('base64')}`; } catch { return null; }
+})();
+const FONT = 'Segoe UI, Arial, sans-serif';
+
+/** Green title bar (104 px high) with the logo in a white circle, a title and a second line. */
+function headerSvg(W, title, subtitle) {
+  const x = LOGO ? 124 : 32;
+  return [`<rect width="${W}" height="104" fill="#1f5f4a"/>`,
+    ...(LOGO ? ['<circle cx="70" cy="52" r="42" fill="#ffffff"/>',
+      '<clipPath id="logo"><circle cx="70" cy="52" r="40"/></clipPath>',
+      `<image href="${LOGO}" x="30" y="12" width="80" height="80" clip-path="url(#logo)"/>`] : []),
+    `<text x="${x}" y="50" font-size="30" font-weight="700" fill="#ffffff">${xml(title)}</text>`,
+    `<text x="${x}" y="84" font-size="20" fill="#cfe6dc">${xml(subtitle)}</text>`].join('');
+}
+
+// ── Daily report as pictures ────────────────────────────────────────────────
+/**
+ * The day's report as pictures: with more than one department, first an overview (one line per
+ * department), then one picture per department listing who was absent, late, left early or missed a punch.
+ * In an overview, departments with nothing to report get no picture of their own.
+ */
+function dailyImages(report, departments, title) {
+  const day = new Date(`${report.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long' });
+  const dateText = `${report.dateLabel} (${day})`;
+  const images = [];
+  const sum = (pick) => departments.reduce((n, d) => n + pick(d), 0);
+  const withOverview = departments.length > 1;
+  if (withOverview) {
+    const totals = { present: sum((d) => d.present), absent: sum((d) => d.absent.length), late: sum((d) => d.late.length),
+      early: sum((d) => d.early.length), missing: sum((d) => d.missing.length) };
+    images.push({
+      svg: overviewSvg(dateText, departments, totals),
+      caption: [title, `📅 ${dateText}`, `✅ Present *${totals.present}* · ❌ Absent *${totals.absent}* · ⏰ Late *${totals.late}*`,
+        `🏃 Early *${totals.early}* · ⚠️ Missing punch *${totals.missing}*`].join('\n'),
+      mentions: [],
+    });
+  }
+  for (const dept of departments) {
+    const rows = [
+      ...dept.absent.map((p) => ({ p, status: 'ABSENT', colour: '#c0392b', detail: '' })),
+      ...dept.late.map((p) => ({ p, status: 'LATE', colour: '#b7791f', detail: `${minutesText(p.lateMinutes)} late` })),
+      ...dept.early.map((p) => ({ p, status: 'EARLY OUT', colour: '#b7791f', detail: `${minutesText(p.earlyMinutes)} early` })),
+      ...dept.missing.map((p) => ({ p, status: 'MISSING PUNCH', colour: '#c0392b', detail: '' })),
+    ];
+    if (withOverview && !rows.length) continue;
+    const chunks = [];
+    for (let i = 0; i < rows.length; i += ROWS_PER_IMAGE) chunks.push(rows.slice(i, i + ROWS_PER_IMAGE));
+    if (!chunks.length) chunks.push([]);
+    chunks.forEach((part, n) => {
+      const partLabel = chunks.length > 1 ? ` (${n + 1}/${chunks.length})` : '';
+      const mentions = new Set();
+      const tag = (person) => { if (!person.phone) return ''; mentions.add(jidOf(person.phone)); return `@${person.phone}`; };
+      const lines = [`📋 *${dept.department.toUpperCase()} – ATTENDANCE*${partLabel}`, `📅 ${dateText}`];
+      if (n === 0 && (dept.hod.name || dept.hod.phone)) lines.push(`👤 HOD: ${[dept.hod.name, tag(dept.hod)].filter(Boolean).join(' ')}`);
+      const tags = part.map((r) => tag(r.p)).filter(Boolean);
+      if (tags.length) lines.push(tags.join(' '));
+      images.push({ svg: deptDaySvg(dept, dateText, part, n * ROWS_PER_IMAGE, partLabel), caption: lines.join('\n'), mentions: [...mentions] });
+    });
+  }
+  return images;
+}
+
+/** Overview picture: one line per department, totals at the bottom. */
+function overviewSvg(dateText, departments, totals) {
+  const W = 1240, ROW = 48, TOP = 168;
+  const cols = [['DEPARTMENT', 32, 'start'], ['PRESENT', 620, 'middle', 'present', '#1f7a52'], ['ABSENT', 750, 'middle', 'absent', '#c0392b'],
+    ['LATE', 870, 'middle', 'late', '#b7791f'], ['EARLY OUT', 1000, 'middle', 'early', '#b7791f'], ['MISSING PUNCH', 1150, 'middle', 'missing', '#c0392b']];
+  const lines = [...departments.map((d) => ({ name: d.department.toUpperCase(), present: d.present, absent: d.absent.length,
+    late: d.late.length, early: d.early.length, missing: d.missing.length })), { name: 'TOTAL', total: true, ...totals }];
+  const H = TOP + lines.length * ROW + 64;
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
+    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
+    headerSvg(W, 'JPM Attendance report', `${dateText} · ${departments.length} departments`),
+    `<rect y="104" width="${W}" height="64" fill="#f3f6f5"/>`];
+  for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
+  lines.forEach((l, i) => {
+    const y = TOP + i * ROW;
+    if (l.total) out.push(`<rect y="${y}" width="${W}" height="${ROW}" fill="#e8f1ed"/>`);
+    else if (i % 2) out.push(`<rect y="${y}" width="${W}" height="${ROW}" fill="#f8faf9"/>`);
+    out.push(`<line x1="0" x2="${W}" y1="${y + ROW}" y2="${y + ROW}" stroke="#e6ecea"/>`);
+    out.push(`<text x="32" y="${y + 31}" font-size="18" font-weight="${l.total ? 700 : 600}" fill="#1d2b36">${xml(l.name)}</text>`);
+    for (const [, x, anchor, key, colour] of cols) {
+      if (!key) continue;
+      const zero = l[key] === 0;
+      out.push(`<text x="${x}" y="${y + 31}" font-size="19" text-anchor="${anchor}" font-weight="${zero ? 400 : 700}" fill="${zero ? '#b8c4ca' : colour}">${l[key]}</text>`);
+    }
+  });
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
+  return out.join('');
+}
+
+/** One department's day: five counts, then everyone absent, late, early out or with a missing punch. */
+function deptDaySvg(dept, dateText, rows, offset, partLabel) {
+  const W = 1240, ROW = 52, STATS = 104, TOP = 104 + STATS + 64;
+  const stats = [['PRESENT', dept.present, '#1f7a52'], ['ABSENT', dept.absent.length, '#c0392b'], ['LATE', dept.late.length, '#b7791f'],
+    ['EARLY OUT', dept.early.length, '#b7791f'], ['MISSING PUNCH', dept.missing.length, '#c0392b']];
+  const empty = !rows.length;
+  const H = TOP + (empty ? 80 : rows.length * ROW) + 64;
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
+    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
+    headerSvg(W, `${dept.department.toUpperCase()} · Daily attendance${partLabel}`,
+      `${dateText}${dept.hod.name ? ` · HOD: ${dept.hod.name}` : ''}`)];
+  const boxW = (W - 64 - 4 * 16) / 5;
+  stats.forEach(([label, value, colour], i) => {
+    const x = 32 + i * (boxW + 16);
+    out.push(`<rect x="${x}" y="122" width="${boxW}" height="70" rx="10" fill="#f6f8f7" stroke="#e3e9e6"/>`,
+      `<rect x="${x}" y="122" width="6" height="70" rx="3" fill="${colour}"/>`,
+      `<text x="${x + 22}" y="150" font-size="14" font-weight="600" fill="#5b6b75">${label}</text>`,
+      `<text x="${x + 22}" y="181" font-size="26" font-weight="700" fill="${value ? colour : '#b8c4ca'}">${value}</text>`);
+  });
+  out.push(`<rect y="${TOP - 64}" width="${W}" height="64" fill="#f3f6f5"/>`);
+  for (const [head, x] of [['#', 32], ['EMPLOYEE', 80], ['STATUS', 640], ['DETAIL', 900]]) {
+    out.push(`<text x="${x}" y="${TOP - 26}" font-size="15" font-weight="600" fill="#5b6b75">${head}</text>`);
+  }
+  if (empty) out.push(`<text x="32" y="${TOP + 48}" font-size="20" font-weight="600" fill="#1f7a52">All present, on time, punches complete.</text>`);
+  rows.forEach(({ p, status, colour, detail }, i) => {
+    const y = TOP + i * ROW;
+    if (i % 2) out.push(`<rect y="${y}" width="${W}" height="${ROW}" fill="#f8faf9"/>`);
+    out.push(`<line x1="0" x2="${W}" y1="${y + ROW}" y2="${y + ROW}" stroke="#e6ecea"/>`,
+      `<text x="32" y="${y + 33}" font-size="17" fill="#7a8a93">${offset + i + 1}</text>`,
+      `<text x="80" y="${y + 24}" font-size="18" font-weight="600" fill="#1d2b36">${xml(p.name)}</text>`,
+      `<text x="80" y="${y + 44}" font-size="14" fill="#7a8a93">${xml(p.ticket)}</text>`,
+      `<rect x="640" y="${y + 13}" width="${status.length * 10.5 + 24}" height="27" rx="13" fill="${colour}" fill-opacity="0.12"/>`,
+      `<text x="652" y="${y + 32}" font-size="14" font-weight="700" fill="${colour}">${status}</text>`,
+      `<text x="900" y="${y + 33}" font-size="18" fill="#1d2b36">${xml(detail)}</text>`);
+  });
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
+  return out.join('');
+}
+
 function tableSvg(monthly, dept, rows, offset, partLabel) {
-  const W = 1240, ROW = 52, TOP = 168, FONT = 'Segoe UI, Arial, sans-serif';
+  const W = 1240, ROW = 52, TOP = 168;
   const cols = [ // [heading, x, align, value, colour when above zero]
     ['#', 32, 'start', (p, i) => offset + i + 1, null],
     ['EMPLOYEE', 80, 'start', null, null],
@@ -214,9 +347,8 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
   const H = TOP + rows.length * ROW + 64;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-    `<rect width="${W}" height="104" fill="#1f5f4a"/>`,
-    `<text x="32" y="50" font-size="30" font-weight="700" fill="#ffffff">${xml(dept.department.toUpperCase())} · Monthly attendance${xml(partLabel)}</text>`,
-    `<text x="32" y="84" font-size="20" fill="#cfe6dc">${xml(monthRange(monthly))} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees</text>`,
+    headerSvg(W, `${dept.department.toUpperCase()} · Monthly attendance${partLabel}`,
+      `${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees`),
     `<rect y="104" width="${W}" height="64" fill="#f3f6f5"/>`];
   for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
   rows.forEach((p, i) => {
@@ -321,16 +453,19 @@ async function tick() {
   try {
     const { settings, report, monthly } = await api(`/api/whatsapp/pending?today=${localDate()}`);
     if (PREVIEW) {
+      // The pictures are saved in the preview folder so they can be opened and checked.
+      const folder = path.join(__dirname, 'preview');
+      fs.mkdirSync(folder, { recursive: true });
       if (!report) console.log('No unsent daily report in the last few days.');
-      else for (const d of planDeliveries(settings, report)) console.log(`\n===== to group "${d.name}" =====\n${d.message.text}`);
-      if (monthly) {
-        // The pictures are saved in the preview folder so they can be opened and checked.
-        const folder = path.join(__dirname, 'preview');
-        fs.mkdirSync(folder, { recursive: true });
-        for (const d of planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE')) {
-          console.log(`\n===== monthly, to group "${d.name}" =====`);
+      const plans = [
+        ...(report ? planDeliveries(settings, report).map((d) => ({ ...d, kind: 'daily' })) : []),
+        ...(monthly ? planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE').map((d) => ({ ...d, kind: 'monthly' })) : []),
+      ];
+      {
+        for (const d of plans) {
+          console.log(`\n===== ${d.kind}, to group "${d.name}" =====`);
           for (const [i, img] of d.message.images.entries()) {
-            const file = path.join(folder, `${d.key.replace(/[^a-z0-9]+/g, '-')}-${i + 1}.png`);
+            const file = path.join(folder, `${d.kind}-${d.key.replace(/[^a-z0-9]+/g, '-')}-${i + 1}.png`);
             fs.writeFileSync(file, await svgToPng(img.svg));
             console.log(`${img.caption}\n  picture: ${file}`);
           }
