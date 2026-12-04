@@ -1064,7 +1064,9 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
         const rows = team.map((employee) => ({ employee, record: dayRecords.get(employee.id) }));
         const came = rows.filter(({ record }) => record && record.status !== 'Absent' && record.status !== 'No punching')
           .sort((a, b) => (a.record!.firstIn || '99').localeCompare(b.record!.firstIn || '99'));
-        const absentRows = rows.filter(({ record }) => !record || record.status === 'Absent' || record.status === 'No punching')
+        // Sunday is the weekly off: anyone with no record that day is not absent.
+        const weekOff = new Date(`${selectedDate}T00:00:00`).getDay() === 0;
+        const absentRows = rows.filter(({ record }) => (record ? record.status === 'Absent' || record.status === 'No punching' : !weekOff))
           .sort((a, b) => a.employee.name.localeCompare(b.employee.name));
         const lateCount = came.filter(({ record }) => record!.lateMinutes > 0).length;
         const openEmployee = (id: string) => { setDeptDetail(null); setSelectedEmployee(id); };
@@ -1081,7 +1083,7 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
                 <h3 className="dept-column-title absent"><CircleAlert size={15} /> Absent ({absentRows.length})</h3>
                 {absentRows.length ? <ul className="dept-list">{absentRows.map(({ employee }) => <li key={employee.id}>
                   <button onClick={() => openEmployee(employee.id)}><span className="dept-person"><strong>{employee.name}</strong><small>ID {employee.id}</small></span><span className="status-pill absent"><i />Absent</span></button>
-                </li>)}</ul> : <p className="dept-empty">Everyone came in. 🎉</p>}
+                </li>)}</ul> : <p className="dept-empty">{weekOff ? 'Sunday – weekly off.' : 'Everyone came in. 🎉'}</p>}
               </div>
               <div className="dept-column">
                 <h3 className="dept-column-title present"><CircleCheck size={15} /> Present ({came.length})</h3>
