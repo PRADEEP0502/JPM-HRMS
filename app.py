@@ -1015,7 +1015,7 @@ def wa_monthly_payload(month):
     records_col, _ = get_db()
     master = get_master()
     hods = {h['department']: h for h in _wa('wa_hods').find({}, {'_id': 0})}
-    blank = lambda: {'present': 0, 'absent': 0, 'late': 0, 'early': 0, 'short': 0, 'missing': 0, 'hours': 0.0}
+    blank = lambda: {'present': 0, 'absent': 0, 'late': 0, 'early': 0, 'short': 0, 'shortMin': 0, 'missing': 0, 'hours': 0.0}
     stats = defaultdict(blank)
     for r in records_col.find({'date': {'$regex': f'^{month}-'}}, {'_id': 0}):
         ticket = r.get('ticket')
@@ -1030,6 +1030,7 @@ def wa_monthly_payload(month):
         s['late'] += (r.get('late_min') or 0) > 0
         s['early'] += (r.get('early_min') or 0) > 0
         s['short'] += (r.get('short_min') or 0) > 0
+        s['shortMin'] += int(r.get('short_min') or 0)   # how much was missing from 12 hours, in total
         s['missing'] += r.get('status') == 'INCOMPLETE'
         s['hours'] += float(r.get('hrs_decimal') or 0)
     dates = {d for d in report_dates() if d.startswith(month + '-')}

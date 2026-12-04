@@ -170,7 +170,7 @@ function buildMonthlyMessage(monthly, only = null, title = '📊 *JPM MONTHLY AT
     } else if (dept.hod.name) lines.push(`👤 HOD: ${dept.hod.name}`);
     dept.employees.forEach((p, i) => {
       lines.push('', `${i + 1}. *${p.name}* (${p.ticket})`,
-        `✅ ${p.present} · ❌ ${p.absent} · ⏰ ${p.late} · 🏃 ${p.early} · ⌛ ${p.short} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
+        `✅ ${p.present} · ❌ ${p.absent} · ⏰ ${p.late} · 🏃 ${p.early} · ⌛ ${p.short}${p.shortMin > 0 ? ` (${minutesText(p.shortMin)} less)` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
     });
   }
   lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
@@ -335,6 +335,8 @@ function deptDaySvg(dept, dateText, rows, offset, partLabel) {
   return out.join('');
 }
 
+const shortDays = (p) => p.short;
+
 function tableSvg(monthly, dept, rows, offset, partLabel) {
   const W = 1240, ROW = 52, TOP = 168;
   const cols = [ // [heading, x, align, value, colour when above zero]
@@ -344,7 +346,7 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
     ['ABSENT', 620, 'middle', (p) => p.absent, '#c0392b'],
     ['LATE', 710, 'middle', (p) => p.late, '#b7791f'],
     ['EARLY OUT', 810, 'middle', (p) => p.early, '#b7791f'],
-    ['SHORT OF 12H', 935, 'middle', (p) => p.short, '#b7791f'],
+    ['SHORT OF 12H', 935, 'middle', shortDays, '#b7791f'],
     ['MISSING PUNCH', 1070, 'middle', (p) => p.missing, '#c0392b'],
     ['HOURS', 1185, 'middle', (p) => `${p.hours}`, '#1d2b36'],
   ];
@@ -365,7 +367,10 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
       if (!value) continue;
       const v = value(p, i);
       const zero = Number(v) === 0;
-      out.push(`<text x="${x}" y="${y + 33}" font-size="19" text-anchor="${anchor}" font-weight="${colour && !zero ? 700 : 400}" fill="${!colour ? '#7a8a93' : zero ? '#b8c4ca' : colour}">${xml(v)}</text>`);
+      // Short of 12h: the number of days, and under it how much time was missing in total.
+      const shortTime = value === shortDays && !zero && p.shortMin > 0 ? minutesText(p.shortMin) : '';
+      out.push(`<text x="${x}" y="${y + (shortTime ? 25 : 33)}" font-size="19" text-anchor="${anchor}" font-weight="${colour && !zero ? 700 : 400}" fill="${!colour ? '#7a8a93' : zero ? '#b8c4ca' : colour}">${xml(v)}</text>`);
+      if (shortTime) out.push(`<text x="${x}" y="${y + 44}" font-size="13" text-anchor="${anchor}" fill="#9a6a1a">${xml(shortTime)} less</text>`);
     }
   });
   out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
