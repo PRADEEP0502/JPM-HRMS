@@ -216,7 +216,7 @@ function headerSvg(W, title, subtitle, colours = DAILY_COLOURS) {
     ...(LOGO ? ['<circle cx="70" cy="52" r="42" fill="#ffffff"/>',
       '<clipPath id="logo"><circle cx="70" cy="52" r="40"/></clipPath>',
       `<image href="${LOGO}" x="30" y="12" width="80" height="80" clip-path="url(#logo)"/>`] : []),
-    `<text x="${x}" y="50" font-size="30" font-weight="700" fill="#ffffff">HRD · ${xml(title)}</text>`,
+    `<text x="${x}" y="50" font-size="30" font-weight="700" fill="#ffffff">HDR · ${xml(title)}</text>`,
     `<text x="${x}" y="84" font-size="20" fill="${colours.sub}">${xml(subtitle)}</text>`].join('');
 }
 
