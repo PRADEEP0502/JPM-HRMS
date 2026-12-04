@@ -28,14 +28,29 @@ foreach ($part in 'app', 'scripts') {
     if (Test-Path $current) { Rename-Item -Path $current -NewName "$part.old" }
     Copy-Item -Path (Join-Path $From $part) -Destination $current -Recurse
 }
-foreach ($file in 'install-admin.ps1', 'install-bot-admin.ps1', 'funnel-admin.ps1', 'restart.ps1', 'update.ps1', 'status.ps1', 'README.txt', 'settings.template.env') {
+foreach ($file in 'install-admin.ps1', 'install-bot-admin.ps1', 'funnel-admin.ps1', 'restart.ps1', 'update.ps1', 'status.ps1', 'README.txt', 'settings.template.env', 'auto-update.ps1', 'install-auto-update-admin.ps1') {
     if (Test-Path (Join-Path $From $file)) { Copy-Item -Path (Join-Path $From $file) -Destination $Root -Force }
 }
 Write-Ok 'Files replaced'
 
 Write-Step '4. Start and test'
 Start-ScheduledTask -TaskName $TaskApp
-[void](Wait-JpmHealth)
+if (-not (Wait-JpmHealth)) {
+    # The new version does not answer: put the previous one back so the office keeps working.
+    Write-Bad 'The new version did not start. Going back to the previous version.'
+    Stop-JpmApp
+    foreach ($part in 'app', 'scripts') {
+        $current = Join-Path $Root $part
+        $old = Join-Path $Root "$part.old"
+        if (Test-Path $old) {
+            if (Test-Path $current) { Remove-Item -Path $current -Recurse -Force }
+            Rename-Item -Path $old -NewName $part
+        }
+    }
+    Start-ScheduledTask -TaskName $TaskApp
+    [void](Wait-JpmHealth)
+    exit 1
+}
 
 $newBot = Join-Path $From 'whatsapp-bot'
 if ((Test-Path (Join-Path $newBot 'bot.js')) -and (Get-ScheduledTask -TaskName $TaskBot -ErrorAction SilentlyContinue)) {
@@ -53,3 +68,4 @@ if ((Test-Path (Join-Path $newBot 'bot.js')) -and (Get-ScheduledTask -TaskName $
     Write-Ok 'Bot updated and started'
 }
 Write-Host 'If something is wrong, tell Claude; the previous version is in app.old and scripts.old.' -ForegroundColor Yellow
+exit 0

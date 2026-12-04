@@ -64,7 +64,7 @@ Write-Step "4. Prepare the new version in $Stage"
 Copy-Item "$Src\app.py", "$Src\employee_master.json", "$PSScriptRoot\requirements-office.txt" -Destination "$Stage\app"
 New-Item -ItemType Directory -Path "$Stage\scripts" | Out-Null
 Copy-Item "$PSScriptRoot\scripts\*" -Include '*.py', '*.ps1' -Destination "$Stage\scripts"
-foreach ($file in 'install-admin.ps1', 'install-bot-admin.ps1', 'funnel-admin.ps1', 'restart.ps1', 'update.ps1', 'status.ps1', 'README.txt', 'settings.template.env') {
+foreach ($file in 'install-admin.ps1', 'install-bot-admin.ps1', 'funnel-admin.ps1', 'restart.ps1', 'update.ps1', 'status.ps1', 'README.txt', 'settings.template.env', 'auto-update.ps1', 'install-auto-update-admin.ps1') {
     Copy-Item "$PSScriptRoot\$file" -Destination $Stage
 }
 Write-Ok 'Ready'
@@ -72,6 +72,7 @@ Write-Ok 'Ready'
 if (Get-ScheduledTask -TaskName 'JPM HRMS PY' -ErrorAction SilentlyContinue) {
     Write-Step '5. Update the running app'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Root\update.ps1" -From $Stage
+    exit $LASTEXITCODE   # 0 = updated and answering; the auto update reads this
 } else {
     Write-Step "5. First install: copy to $Root (settings.env, logs and backups there are kept)"
     New-Item -ItemType Directory -Path $Root -Force | Out-Null

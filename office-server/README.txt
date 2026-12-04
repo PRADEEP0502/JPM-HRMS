@@ -8,6 +8,13 @@ FROM GITHUB (no pendrive) - needs Git (git-scm.com), Node.js LTS and Python 3.11
  It installs to C:\JPM-HRMS-PY; then fill in settings.env and run install-admin.ps1 (below, step 4).
  To UPDATE later: run the get-from-github.ps1 line again (it pulls, rebuilds and restarts).
 
+AUTOMATIC UPDATES (once, PowerShell "Run as administrator", from the downloaded code's office-server folder)
+      powershell -ExecutionPolicy Bypass -File .\install-auto-update-admin.ps1
+ Every 15 minutes the "JPM HRMS PY Auto Update" task checks GitHub; a new version is built and installed
+ by itself. If the build fails, the running app is kept; if the new version does not start, the previous
+ one is put back. Log: C:\JPM-HRMS-PY\logs\auto-update.log
+ Turn off:  Unregister-ScheduledTask -TaskName 'JPM HRMS PY Auto Update' -Confirm:$false
+
 FIRST TIME on the server PC (zip way)
  1. Extract this zip so that this file is at  C:\JPM-HRMS-PY\README.txt
  2. Install (once, if not there yet):
