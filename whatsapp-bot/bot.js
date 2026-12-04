@@ -205,15 +205,19 @@ const LOGO = (() => {
 })();
 const FONT = 'Segoe UI, Arial, sans-serif';
 
-/** Green title bar (104 px high) with the logo in a white circle, a title and a second line. */
-function headerSvg(W, title, subtitle) {
+// Daily pictures are green, monthly pictures are dark blue, so the two are easy to tell apart.
+const DAILY_COLOURS = { bar: '#1f5f4a', sub: '#cfe6dc' };
+const MONTHLY_COLOURS = { bar: '#1e3f6e', sub: '#cddbef' };
+
+/** Title bar (104 px high) with the logo in a white circle, a title and a second line. */
+function headerSvg(W, title, subtitle, colours = DAILY_COLOURS) {
   const x = LOGO ? 124 : 32;
-  return [`<rect width="${W}" height="104" fill="#1f5f4a"/>`,
+  return [`<rect width="${W}" height="104" fill="${colours.bar}"/>`,
     ...(LOGO ? ['<circle cx="70" cy="52" r="42" fill="#ffffff"/>',
       '<clipPath id="logo"><circle cx="70" cy="52" r="40"/></clipPath>',
       `<image href="${LOGO}" x="30" y="12" width="80" height="80" clip-path="url(#logo)"/>`] : []),
-    `<text x="${x}" y="50" font-size="30" font-weight="700" fill="#ffffff">${xml(title)}</text>`,
-    `<text x="${x}" y="84" font-size="20" fill="#cfe6dc">${xml(subtitle)}</text>`].join('');
+    `<text x="${x}" y="50" font-size="30" font-weight="700" fill="#ffffff">HRD · ${xml(title)}</text>`,
+    `<text x="${x}" y="84" font-size="20" fill="${colours.sub}">${xml(subtitle)}</text>`].join('');
 }
 
 // ── Daily report as pictures ────────────────────────────────────────────────
@@ -348,8 +352,8 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
     headerSvg(W, `${dept.department.toUpperCase()} · Monthly attendance${partLabel}`,
-      `${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees`),
-    `<rect y="104" width="${W}" height="64" fill="#f3f6f5"/>`];
+      `${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees`, MONTHLY_COLOURS),
+    `<rect y="104" width="${W}" height="64" fill="#eef2f8"/>`];
   for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
   rows.forEach((p, i) => {
     const y = TOP + i * ROW;
