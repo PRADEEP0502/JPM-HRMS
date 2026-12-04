@@ -102,8 +102,15 @@ def report_dates():
     _, metadata_col = get_db()
     return set(metadata_col.distinct('date'))
 
+def is_week_off(date):
+    """Sunday is the weekly off: nobody is counted absent on a Sunday (people who work it still count present)."""
+    try:
+        return datetime.strptime(str(date)[:10], '%Y-%m-%d').weekday() == 6
+    except ValueError:
+        return False
+
 def absent_records(dates, dept=None, search=None):
-    """Synthetic ABSENT rows: master employees with no punch record on an imported date."""
+    """Synthetic ABSENT rows: master employees with no punch record on an imported date (Sundays skipped)."""
     records_col, _ = get_db()
     master = get_master()
     if dept:
@@ -115,6 +122,8 @@ def absent_records(dates, dept=None, search=None):
         return []
     rows = []
     for d in sorted(dates):
+        if is_week_off(d):
+            continue
         present = set(records_col.distinct('ticket', {'date': d}))
         for t, e in master.items():
             if t not in present:
@@ -671,7 +680,7 @@ def get_summary():
     date_q = match.get('date')
     absent = None
     if master and date_q and date_q in report_dates():
-        absent = len(set(master) - present_tickets)
+        absent = 0 if is_week_off(date_q) else len(set(master) - present_tickets)
     total_emps = len(set(master) | present_tickets) if master else unique_emps
 
     return jsonify({
