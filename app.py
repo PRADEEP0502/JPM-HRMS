@@ -31,6 +31,7 @@ def get_db():
         _records.create_index([('date',   ASCENDING), ('dept', ASCENDING)])
         _seed_employee_master()
         _apply_department_renames()
+        _apply_shift_rules_once()
     return _records, _metadata
 
 # ── DEPARTMENT RENAMES ───────────────────────────────────────────────────
@@ -208,11 +209,91 @@ def punch_status(punches, dept=None):
 
 def short_minutes(record, dept):
     """Minutes short of a 12 h shift for non-Office staff (0 when not short / not applicable)."""
-    if is_office(dept) or not record.get('punches') or record.get('status') in ('ABSENT', 'INCOMPLETE'):
+    # People with their own end time (e.g. 8:00 to 5:30) are checked by "early out", not by 12 hours.
+    if is_office(dept) or record.get('shift_end') or not record.get('punches') or record.get('status') in ('ABSENT', 'INCOMPLETE'):
         return 0
     worked = round((record.get('hrs_decimal') or 0) * 60)
     missing = SHIFT_HOURS_12H * 60 - worked
     return missing if missing > SHORT_HOURS_GRACE_MIN else 0
+
+# ── SHIFT TIMINGS (late / early out from HR's own times instead of the eSSL report) ──
+# A department rule covers everyone in it; an employee rule wins over it for the times it sets.
+# Late: first IN after start + grace counts, from the start time (8:30 start, 5 min grace: 8:34 is
+# on time, 8:40 is 10 min late). Early out: last OUT before the end time. With no rule the eSSL
+# report's own late / early minutes are used. The eSSL values are kept in essl_late_min / essl_early_min.
+SHIFT_RULES_DEFAULT = [
+    {'kind': 'dept', 'key': 'Office', 'start': '09:00', 'end': '18:00', 'grace': 5},
+    {'kind': 'dept', 'key': 'Sweeper', 'start': '08:00', 'end': '17:30', 'grace': 5},
+    {'kind': 'employee', 'key': '1318', 'name': 'M.MOHAN', 'start': '08:30', 'end': '', 'grace': 5},
+    {'kind': 'employee', 'key': '8', 'name': 'RAJESWARI', 'start': '09:30', 'end': '', 'grace': 5},
+    {'kind': 'employee', 'key': '5105', 'name': 'DURAI K', 'start': '08:00', 'end': '17:30', 'grace': 5},
+    {'kind': 'employee', 'key': '28', 'name': 'GANESAN', 'start': '08:00', 'end': '17:30', 'grace': 5},
+]
+
+def _hhmm(value):
+    m = re.match(r'^(\d{1,2}):(\d{2})', str(value or ''))
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+def get_shift_rules():
+    get_db()
+    doc = _db['wa_settings'].find_one({'_id': 'shift_rules'})
+    return doc['rules'] if doc and isinstance(doc.get('rules'), list) else SHIFT_RULES_DEFAULT
+
+def shift_for(ticket, dept, rules):
+    """The start / end / grace that apply to this employee, or None when HR set no times for them."""
+    dept_rule = next((r for r in rules if r.get('kind') == 'dept'
+                      and str(r.get('key', '')).strip().lower() == str(dept or '').strip().lower()), None)
+    emp_rule = next((r for r in rules if r.get('kind') == 'employee' and str(r.get('key', '')).strip() == str(ticket)), None)
+    if not dept_rule and not emp_rule:
+        return None
+    pick = lambda field: (emp_rule or {}).get(field) or (dept_rule or {}).get(field) or ''
+    grace = (emp_rule or {}).get('grace')
+    if grace in (None, ''):
+        grace = (dept_rule or {}).get('grace', 0)
+    return {'start': pick('start'), 'end': pick('end'), 'grace': int(grace or 0)}
+
+def apply_shift(record, shift):
+    """Set late_min / early_min (and shift_end) on a stored record from HR's shift times."""
+    if 'essl_late_min' not in record:
+        record['essl_late_min'] = record.get('late_min', 0) or 0
+        record['essl_early_min'] = record.get('early_min', 0) or 0
+    late, early, end_text = record['essl_late_min'], record['essl_early_min'], ''
+    first_in, last_out = _hhmm(record.get('in')), _hhmm(record.get('out'))
+    night = first_in is not None and first_in >= NIGHT_SHIFT_START
+    if shift and not night:
+        start, end = _hhmm(shift['start']), _hhmm(shift['end'])
+        if start is not None:
+            late = first_in - start if first_in is not None and first_in > start + shift['grace'] else 0
+        if end is not None:
+            end_text = shift['end']
+            early = end - last_out if last_out is not None and last_out < end else 0
+    record['late_min'], record['early_min'], record['shift_end'] = late, early, end_text
+    return record
+
+def reapply_shift_rules():
+    """Recalculate late / early out for every stored record (after HR changes the shift times)."""
+    records_col, _ = get_db()
+    rules = get_shift_rules()
+    ops = []
+    fields = {'ticket': 1, 'dept': 1, 'in': 1, 'out': 1, 'late_min': 1, 'early_min': 1,
+              'essl_late_min': 1, 'essl_early_min': 1, 'shift_end': 1}
+    for r in records_col.find({}, fields):
+        before = (r.get('late_min'), r.get('early_min'), r.get('shift_end'), 'essl_late_min' in r)
+        apply_shift(r, shift_for(r.get('ticket'), r.get('dept'), rules))
+        if (r['late_min'], r['early_min'], r['shift_end'], True) != before:
+            ops.append(UpdateOne({'_id': r['_id']}, {'$set': {k: r[k] for k in
+                       ('late_min', 'early_min', 'shift_end', 'essl_late_min', 'essl_early_min')}}))
+    for i in range(0, len(ops), 1000):
+        records_col.bulk_write(ops[i:i + 1000], ordered=False)
+    return len(ops)
+
+def _apply_shift_rules_once():
+    """At start: apply the shift times to records saved before they existed (only when the rules changed)."""
+    rules = get_shift_rules()
+    stamp = json.dumps(rules, sort_keys=True)
+    if (_db['wa_settings'].find_one({'_id': 'shift_rules_applied'}) or {}).get('stamp') != stamp:
+        reapply_shift_rules()
+        _db['wa_settings'].update_one({'_id': 'shift_rules_applied'}, {'$set': {'stamp': stamp}}, upsert=True)
 
 def apply_rules(record, dept):
     """Recompute missing-punch status and short hours for a record using the master department."""
@@ -446,12 +527,15 @@ def save_report_records(records):
     """Replace stored records for every date in this report and mark those dates as imported."""
     records_col, metadata_col = get_db()
     master = get_master()
+    rules = get_shift_rules()
     by_date = defaultdict(list)
     for r in records:
         row = {k: v for k, v in r.items() if k != '_id'}
         if row['ticket'] in master:              # master department wins
             row['report_dept'] = row['dept']
             row['dept'] = master[row['ticket']]['dept']
+        row.pop('essl_late_min', None); row.pop('essl_early_min', None)   # fresh from the report
+        apply_shift(row, shift_for(row['ticket'], row['dept'], rules))
         by_date[r['date']].append(row)
     for d, rows in by_date.items():
         records_col.delete_many({'date': d})
@@ -954,6 +1038,52 @@ def wa_put_hod():
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
     return jsonify({'department': dept, 'name': name, 'phone': phone, 'groupName': group})
+
+@app.route('/api/shift-rules', methods=['GET'])
+def get_shift_rules_api():
+    try:
+        return jsonify({'rules': get_shift_rules()})
+    except Exception as e:
+        return jsonify({"message": f"DB error: {e}"}), 500
+
+@app.route('/api/shift-rules', methods=['PUT'])
+def put_shift_rules_api():
+    """Save HR's shift times and recalculate late / early out for all stored days."""
+    body = request.get_json(silent=True) or {}
+    rules, seen = [], set()
+    try:
+        master = {t: e for t, e in ((e['ticket'], e) for e in _wa('employee_master').find({}, {'_id': 0, 'ticket': 1, 'name': 1}))}
+        for r in body.get('rules') or []:
+            kind = r.get('kind')
+            key = str(r.get('key', '')).strip()[:100]
+            start, end = str(r.get('start') or '').strip(), str(r.get('end') or '').strip()
+            if kind not in ('dept', 'employee') or not key:
+                continue
+            if kind == 'employee' and key not in master:
+                return jsonify({"message": f"No employee with ID {key}."}), 400
+            for t in (start, end):
+                if t and not TIME_RE.match(t):
+                    return jsonify({"message": f"Times must be HH:MM (24-hour), e.g. 08:30 or 17:30 ({key})."}), 400
+            if not start and not end:
+                return jsonify({"message": f"Give a start or an end time for {key}."}), 400
+            try:
+                grace = max(0, min(120, int(r.get('grace') or 0)))
+            except (TypeError, ValueError):
+                return jsonify({"message": f"Grace must be minutes, e.g. 5 ({key})."}), 400
+            if (kind, key.lower()) in seen:
+                continue
+            seen.add((kind, key.lower()))
+            rule = {'kind': kind, 'key': key, 'start': start, 'end': end, 'grace': grace}
+            if kind == 'employee':
+                rule['name'] = master[key].get('name', '')
+            rules.append(rule)
+        _wa('wa_settings').update_one({'_id': 'shift_rules'}, {'$set': {'rules': rules}}, upsert=True)
+        changed = reapply_shift_rules()
+        _db['wa_settings'].update_one({'_id': 'shift_rules_applied'},
+                                      {'$set': {'stamp': json.dumps(rules, sort_keys=True)}}, upsert=True)
+    except Exception as e:
+        return jsonify({"message": f"DB error: {e}"}), 500
+    return jsonify({'rules': rules, 'recalculated': changed})
 
 @app.route('/api/employees/<ticket>/phone', methods=['PUT'])
 def put_employee_phone(ticket):

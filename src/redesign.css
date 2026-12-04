@@ -532,3 +532,16 @@ button.timeline-stat.active .timeline-stat-icon { background: var(--green); colo
 }
 @media print { .modal-backdrop .timeline-modal { width: 100%; height: auto; padding: 0; } .day-list th { position: static; } }
 .day-list .day-list-notes.empty { color: var(--muted); }
+
+/* Settings > Shift timings */
+.shift-panel { margin-bottom: 18px; }
+.shift-panel h3 svg { vertical-align: -2px; margin-right: 4px; }
+.shift-actions { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.shift-table td { vertical-align: middle; }
+.shift-table td:first-child { display: flex; align-items: center; gap: 10px; min-width: 360px; }
+.shift-table select { flex: 1; min-width: 220px; }
+.shift-table input[type="time"] { width: 130px; }
+.shift-table input[type="number"] { width: 80px; }
+.shift-kind { font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.shift-kind.dept { background: #e6f2ec; color: #1f5f4a; }
+.shift-kind.employee { background: #eef2f8; color: #1e3f6e; }
