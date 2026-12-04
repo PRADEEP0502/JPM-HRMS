@@ -54,6 +54,27 @@ let state = 'starting';
 let groupFound = null;
 let lastError = null;
 let sending = false;
+// WhatsApp answers "rate-overlimit" when the group list is asked for too often, so it is kept for a while.
+const GROUPS_KEEP_MS = 30 * 60 * 1000;   // normally ask again after 30 minutes
+const GROUPS_RETRY_MS = 5 * 60 * 1000;   // a group is missing: ask again, but not more than every 5 minutes
+const SEND_GAP_MS = 3000;                // pause between two messages
+let groupCache = null;
+let groupCacheAt = 0;
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function getGroups(refresh = false) {
+  const age = Date.now() - groupCacheAt;
+  if (groupCache && age < (refresh ? GROUPS_RETRY_MS : GROUPS_KEEP_MS)) return groupCache;
+  try {
+    groupCache = Object.values(await sock.groupFetchAllParticipating());
+    groupCacheAt = Date.now();
+  } catch (error) {
+    if (!groupCache) throw error;
+    groupCacheAt = Date.now();   // keep using the old list; ask WhatsApp again later
+    log('Could not refresh the group list, using the saved one:', error.message);
+  }
+  return groupCache;
+}
 
 async function api(pathname, options = {}) {
   const response = await fetch(`${API}${pathname}`, {
@@ -282,9 +303,11 @@ async function deliver(deliveries, key, findGroup, describe) {
         if (readSent().includes(picKey)) continue;
         await sock.sendMessage(group.id, { image: pic.png, caption: pic.caption, mentions: pic.mentions });
         writeSent([...readSent(), picKey]);
+        await sleep(SEND_GAP_MS);
       }
     } else {
       await sock.sendMessage(group.id, { text, mentions });
+      await sleep(SEND_GAP_MS);
     }
     writeSent([...readSent(), sentKey]);
     log(`${describe(delivery)} to "${group.subject}"${pictures ? ` as ${pictures.length} picture${pictures.length > 1 ? 's' : ''}` : ''} (${mentions.length} tagged).`);
@@ -316,8 +339,12 @@ async function tick() {
       process.exit(0);
     }
     if (state !== 'connected') return;
-    const groups = Object.values(await sock.groupFetchAllParticipating());
-    const findGroup = (name) => groups.find((g) => norm(g.subject) === norm(name)) || null;
+    let groups = await getGroups();
+    const findIn = (list, name) => list.find((g) => norm(g.subject) === norm(name)) || null;
+    const wanted = [settings.groupName, ...[report, monthly].flatMap((r) => (r?.departments || []).map((d) => d.groupName))]
+      .filter((name) => name && name.trim());
+    if (wanted.some((name) => !findIn(groups, name))) groups = await getGroups(true);   // maybe a new group
+    const findGroup = (name) => findIn(groups, name);
     groupFound = settings.groupName ? Boolean(findGroup(settings.groupName)) : null;
     lastError = settings.groupName && !groupFound ? `Group "${settings.groupName}" not found. Is this WhatsApp number a member?` : null;
     if (!settings.enabled) return;
