@@ -252,21 +252,29 @@ def shift_for(ticket, dept, rules):
         grace = (dept_rule or {}).get('grace', 0)
     return {'start': pick('start'), 'end': pick('end'), 'grace': int(grace or 0)}
 
+DEFAULT_LATE_GRACE_MIN = 5   # everyone gets this grace on lateness, even with no shift-time rule set
+
 def apply_shift(record, shift):
-    """Set late_min / early_min (and shift_end) on a stored record from HR's shift times."""
+    """Set late_min / early_min (and shift_end) on a stored record from HR's shift times.
+    Anyone without their own department/employee rule still gets DEFAULT_LATE_GRACE_MIN off the
+    eSSL report's own late minutes (the eSSL figure has no grace built in)."""
     if 'essl_late_min' not in record:
         record['essl_late_min'] = record.get('late_min', 0) or 0
         record['essl_early_min'] = record.get('early_min', 0) or 0
     late, early, end_text = record['essl_late_min'], record['essl_early_min'], ''
     first_in, last_out = _hhmm(record.get('in')), _hhmm(record.get('out'))
     night = first_in is not None and first_in >= NIGHT_SHIFT_START
-    if shift and not night:
+    if night:
+        late, early = record['essl_late_min'], record['essl_early_min']
+    elif shift:
         start, end = _hhmm(shift['start']), _hhmm(shift['end'])
         if start is not None:
             late = first_in - start if first_in is not None and first_in > start + shift['grace'] else 0
         if end is not None:
             end_text = shift['end']
             early = end - last_out if last_out is not None and last_out < end else 0
+    else:
+        late = max(0, record['essl_late_min'] - DEFAULT_LATE_GRACE_MIN)
     record['late_min'], record['early_min'], record['shift_end'] = late, early, end_text
     return record
 
@@ -287,10 +295,13 @@ def reapply_shift_rules():
         records_col.bulk_write(ops[i:i + 1000], ordered=False)
     return len(ops)
 
+SHIFT_LOGIC_VERSION = 2   # bump this whenever the late/early calculation itself changes (not just the rules)
+
 def _apply_shift_rules_once():
-    """At start: apply the shift times to records saved before they existed (only when the rules changed)."""
+    """At start: apply the shift times to records saved before they existed (only when the rules
+    or the calculation logic changed)."""
     rules = get_shift_rules()
-    stamp = json.dumps(rules, sort_keys=True)
+    stamp = json.dumps({'v': SHIFT_LOGIC_VERSION, 'rules': rules}, sort_keys=True)
     if (_db['wa_settings'].find_one({'_id': 'shift_rules_applied'}) or {}).get('stamp') != stamp:
         reapply_shift_rules()
         _db['wa_settings'].update_one({'_id': 'shift_rules_applied'}, {'$set': {'stamp': stamp}}, upsert=True)
@@ -1080,7 +1091,7 @@ def put_shift_rules_api():
         _wa('wa_settings').update_one({'_id': 'shift_rules'}, {'$set': {'rules': rules}}, upsert=True)
         changed = reapply_shift_rules()
         _db['wa_settings'].update_one({'_id': 'shift_rules_applied'},
-                                      {'$set': {'stamp': json.dumps(rules, sort_keys=True)}}, upsert=True)
+                                      {'$set': {'stamp': json.dumps({'v': SHIFT_LOGIC_VERSION, 'rules': rules}, sort_keys=True)}}, upsert=True)
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
     return jsonify({'rules': rules, 'recalculated': changed})
