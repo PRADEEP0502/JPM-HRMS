@@ -170,7 +170,7 @@ function buildMonthlyMessage(monthly, only = null, title = '📊 *JPM MONTHLY AT
     } else if (dept.hod.name) lines.push(`👤 HOD: ${dept.hod.name}`);
     dept.employees.forEach((p, i) => {
       lines.push('', `${i + 1}. *${p.name}* (${p.ticket})`,
-        `✅ ${p.present} · ❌ ${p.absent} · ⏰ ${p.late} · 🏃 ${p.early} · ⌛ ${p.short}${p.shortMin > 0 ? ` (${minutesText(p.shortMin)} less)` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
+        `✅ ${p.present} (${p.attendancePct}%) · ❌ ${p.absent} · ⏰ ${p.late} (${p.latePct}%) · 🏃 ${p.early} · ⌛ ${p.short}${p.short > 0 ? ` (${p.shortPct}%${p.shortMin > 0 ? `, ${minutesText(p.shortMin)} less` : ''})` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
     });
   }
   lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
@@ -338,17 +338,19 @@ function deptDaySvg(dept, dateText, rows, offset, partLabel) {
 const shortDays = (p) => p.short;
 
 function tableSvg(monthly, dept, rows, offset, partLabel) {
-  const W = 1240, ROW = 52, TOP = 168;
-  const cols = [ // [heading, x, align, value, colour when above zero]
+  const W = 1500, ROW = 52, TOP = 168;
+  const cols = [ // [heading, x, align, value, colour when above zero, suffix]
     ['#', 32, 'start', (p, i) => offset + i + 1, null],
     ['EMPLOYEE', 80, 'start', null, null],
-    ['PRESENT', 520, 'middle', (p) => p.present, '#1f7a52'],
-    ['ABSENT', 620, 'middle', (p) => p.absent, '#c0392b'],
-    ['LATE', 710, 'middle', (p) => p.late, '#b7791f'],
-    ['EARLY OUT', 810, 'middle', (p) => p.early, '#b7791f'],
-    ['SHORT OF 12H', 935, 'middle', shortDays, '#b7791f'],
-    ['MISSING PUNCH', 1070, 'middle', (p) => p.missing, '#c0392b'],
-    ['HOURS', 1185, 'middle', (p) => `${p.hours}`, '#1d2b36'],
+    ['PRESENT', 460, 'middle', (p) => p.present, '#1f7a52'],
+    ['ATTENDANCE %', 575, 'middle', (p) => p.attendancePct, '#1f7a52', '%'],
+    ['ABSENT', 685, 'middle', (p) => p.absent, '#c0392b'],
+    ['LATE', 775, 'middle', (p) => p.late, '#b7791f'],
+    ['LATE %', 870, 'middle', (p) => p.latePct, '#b7791f', '%'],
+    ['EARLY OUT', 975, 'middle', (p) => p.early, '#b7791f'],
+    ['SHORT OF 12H', 1110, 'middle', shortDays, '#b7791f'],
+    ['MISSING PUNCH', 1260, 'middle', (p) => p.missing, '#c0392b'],
+    ['HOURS', 1430, 'middle', (p) => `${p.hours}`, '#1d2b36'],
   ];
   const H = TOP + rows.length * ROW + 64;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
@@ -363,14 +365,17 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
     out.push(`<line x1="0" x2="${W}" y1="${y + ROW}" y2="${y + ROW}" stroke="#e6ecea"/>`);
     out.push(`<text x="80" y="${y + 24}" font-size="18" font-weight="600" fill="#1d2b36">${xml(p.name)}</text>`,
       `<text x="80" y="${y + 44}" font-size="14" fill="#7a8a93">${xml(p.ticket)}</text>`);
-    for (const [, x, anchor, value, colour] of cols) {
+    for (const [, x, anchor, value, colour, suffix] of cols) {
       if (!value) continue;
       const v = value(p, i);
       const zero = Number(v) === 0;
+      const text = `${v}${suffix || ''}`;
       // Short of 12h: the number of days, and under it how much time was missing in total.
-      const shortTime = value === shortDays && !zero && p.shortMin > 0 ? minutesText(p.shortMin) : '';
-      out.push(`<text x="${x}" y="${y + (shortTime ? 25 : 33)}" font-size="19" text-anchor="${anchor}" font-weight="${colour && !zero ? 700 : 400}" fill="${!colour ? '#7a8a93' : zero ? '#b8c4ca' : colour}">${xml(v)}</text>`);
-      if (shortTime) out.push(`<text x="${x}" y="${y + 44}" font-size="13" text-anchor="${anchor}" fill="#9a6a1a">${xml(shortTime)} less</text>`);
+      // Short of 12h: the count, and under it its % of present days plus how much time was missing in total.
+      const shortSub = value === shortDays && !zero
+        ? [`${p.shortPct}%`, p.shortMin > 0 ? `${minutesText(p.shortMin)} less` : ''].filter(Boolean).join(' · ') : '';
+      out.push(`<text x="${x}" y="${y + (shortSub ? 25 : 33)}" font-size="19" text-anchor="${anchor}" font-weight="${colour && !zero ? 700 : 400}" fill="${!colour ? '#7a8a93' : zero ? '#b8c4ca' : colour}">${xml(text)}</text>`);
+      if (shortSub) out.push(`<text x="${x}" y="${y + 44}" font-size="13" text-anchor="${anchor}" fill="#9a6a1a">${xml(shortSub)}</text>`);
     }
   });
   out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');

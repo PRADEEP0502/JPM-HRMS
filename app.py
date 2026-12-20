@@ -1177,10 +1177,17 @@ def wa_monthly_payload(month):
     dates = {d for d in report_dates() if d.startswith(month + '-')}
     for a in absent_records(dates):
         stats[a['ticket']]['absent'] += 1
+    total_days = len(dates)
     by_dept = defaultdict(list)
     for ticket, e in master.items():
         s = stats.get(ticket) or blank()
-        by_dept[e['dept']].append({'ticket': ticket, 'name': e['name'], **s, 'hours': round(s['hours'], 1)})
+        # Attendance %: present days out of the month's report days.
+        # Late %: of the days the employee was present, how many were late.
+        attendance_pct = round(100 * s['present'] / total_days, 1) if total_days else 0.0
+        late_pct = round(100 * s['late'] / s['present'], 1) if s['present'] else 0.0
+        short_pct = round(100 * s['short'] / s['present'], 1) if s['present'] else 0.0
+        by_dept[e['dept']].append({'ticket': ticket, 'name': e['name'], **s, 'hours': round(s['hours'], 1),
+                                   'attendancePct': attendance_pct, 'latePct': late_pct, 'shortPct': short_pct})
     order = {d: i for i, d in enumerate(_wa_settings().get('departmentOrder') or [])}
     departments = []
     for dept in sorted(by_dept, key=lambda d: (order.get(d, len(order)), not is_office(d), d.lower())):
@@ -1190,7 +1197,7 @@ def wa_monthly_payload(month):
                             'employees': sorted(by_dept[dept], key=lambda p: p['name'])})
     label = datetime.strptime(month, '%Y-%m').strftime('%B %Y')
     day_label = lambda d: datetime.strptime(d, '%Y-%m-%d').strftime('%d %b %Y')
-    return {'month': month, 'monthLabel': label, 'days': len(dates),
+    return {'month': month, 'monthLabel': label, 'days': total_days,
             'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
             'departments': departments}
 
