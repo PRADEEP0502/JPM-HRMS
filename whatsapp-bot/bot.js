@@ -183,7 +183,7 @@ const ROWS_PER_IMAGE = 35;   // more rows than this and WhatsApp shrinks the pic
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** One table picture (as SVG) per department, or per 35 employees; each with its caption and HOD tag. */
-function monthlyImages(monthly, departments) {
+function monthlyImages(monthly, departments, colours = MONTHLY_COLOURS, periodWord = 'Monthly', captionWord = 'MONTHLY ATTENDANCE', titleSuffix = () => '') {
   const images = [];
   for (const dept of departments) {
     const chunks = [];
@@ -191,9 +191,9 @@ function monthlyImages(monthly, departments) {
     chunks.forEach((rows, part) => {
       const partLabel = chunks.length > 1 ? ` (${part + 1}/${chunks.length})` : '';
       const hod = part === 0 && dept.hod.phone ? dept.hod : null;
-      const caption = [`📊 *${dept.department.toUpperCase()} – MONTHLY ATTENDANCE*${partLabel}`, `📅 ${monthRange(monthly)}`,
+      const caption = [`📊 *${dept.department.toUpperCase()} – ${captionWord}*${partLabel}${titleSuffix(dept)}`, `📅 ${monthRange(monthly)}`,
         ...(part === 0 && (dept.hod.name || dept.hod.phone) ? [`👤 HOD: ${dept.hod.name || ''}${hod ? ` @${hod.phone}` : ''}`.replace('HOD:  @', 'HOD: @')] : [])].join('\n');
-      images.push({ svg: tableSvg(monthly, dept, rows, part * ROWS_PER_IMAGE, partLabel), caption, mentions: hod ? [jidOf(hod.phone)] : [] });
+      images.push({ svg: tableSvg(monthly, dept, rows, part * ROWS_PER_IMAGE, partLabel, colours, periodWord), caption, mentions: hod ? [jidOf(hod.phone)] : [] });
     });
   }
   return images;
@@ -205,9 +205,10 @@ const LOGO = (() => {
 })();
 const FONT = 'Segoe UI, Arial, sans-serif';
 
-// Daily pictures are green, monthly pictures are dark blue, so the two are easy to tell apart.
+// Daily pictures are green, monthly pictures are dark blue, weekly pictures are purple — each report easy to tell apart.
 const DAILY_COLOURS = { bar: '#1f5f4a', sub: '#cfe6dc' };
 const MONTHLY_COLOURS = { bar: '#1e3f6e', sub: '#cddbef' };
+const WEEKLY_COLOURS = { bar: '#5b3a8e', sub: '#e2d6f4' };
 
 /** Title bar (104 px high) with the logo in a white circle, a title and a second line. */
 function headerSvg(W, title, subtitle, colours = DAILY_COLOURS) {
@@ -337,7 +338,7 @@ function deptDaySvg(dept, dateText, rows, offset, partLabel) {
 
 const shortDays = (p) => p.short;
 
-function tableSvg(monthly, dept, rows, offset, partLabel) {
+function tableSvg(monthly, dept, rows, offset, partLabel, colours = MONTHLY_COLOURS, periodWord = 'Monthly') {
   const W = 1500, ROW = 52, TOP = 168;
   const cols = [ // [heading, x, align, value, colour when above zero, suffix]
     ['#', 32, 'start', (p, i) => offset + i + 1, null],
@@ -355,8 +356,8 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
   const H = TOP + rows.length * ROW + 64;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-    headerSvg(W, `${dept.department.toUpperCase()} · Monthly attendance${partLabel}`,
-      `${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees`, MONTHLY_COLOURS),
+    headerSvg(W, `${dept.department.toUpperCase()} · ${periodWord} attendance${partLabel}`,
+      `${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'} · ${dept.employees.length} employees`, colours),
     `<rect y="104" width="${W}" height="64" fill="#eef2f8"/>`];
   for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
   rows.forEach((p, i) => {
@@ -370,7 +371,6 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
       const v = value(p, i);
       const zero = Number(v) === 0;
       const text = `${v}${suffix || ''}`;
-      // Short of 12h: the number of days, and under it how much time was missing in total.
       // Short of 12h: the count, and under it its % of present days plus how much time was missing in total.
       const shortSub = value === shortDays && !zero
         ? [`${p.shortPct}%`, p.shortMin > 0 ? `${minutesText(p.shortMin)} less` : ''].filter(Boolean).join(' · ') : '';
@@ -385,6 +385,82 @@ function tableSvg(monthly, dept, rows, offset, partLabel) {
 async function svgToPng(svg) {
   const sharp = require('sharp'); // comes with the WhatsApp library
   return sharp(Buffer.from(svg), { density: 144 }).png().toBuffer();
+}
+
+// ── Weekly report (Monday to Saturday; Sunday is the weekly off) ───────────
+/** Last week's summary: like the monthly report, but once a week, with each department's own
+ * attendance % and one overall company % added. */
+function buildWeeklyMessage(weekly, only = null, title = '📈 *JPM WEEKLY ATTENDANCE*') {
+  const mentions = new Set();
+  const departments = only || weekly.departments;
+  const lines = [title, `📅 ${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`,
+    `📊 Overall attendance: *${weekly.overallPct}%*`, '',
+    '✅ Present · ❌ Absent · ⏰ Late · 🏃 Early out', '⌛ Short of 12h · ⚠️ Missing punch · 🕒 Hours'];
+  for (const dept of departments) {
+    lines.push('', DIVIDER, `🏢 *${dept.department.toUpperCase()}* (${dept.employees.length}) · ${dept.attendancePct}% attendance`);
+    if (dept.hod.phone) {
+      mentions.add(jidOf(dept.hod.phone));
+      lines.push(`👤 HOD: ${dept.hod.name ? `${dept.hod.name} ` : ''}@${dept.hod.phone}`);
+    } else if (dept.hod.name) lines.push(`👤 HOD: ${dept.hod.name}`);
+    dept.employees.forEach((p, i) => {
+      lines.push('', `${i + 1}. *${p.name}* (${p.ticket})`,
+        `✅ ${p.present} (${p.attendancePct}%) · ❌ ${p.absent} · ⏰ ${p.late} (${p.latePct}%) · 🏃 ${p.early} · ⌛ ${p.short}${p.short > 0 ? ` (${p.shortPct}%${p.shortMin > 0 ? `, ${minutesText(p.shortMin)} less` : ''})` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
+    });
+  }
+  lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
+  // Sent as table pictures (an overview, then one per department); the text above is the fallback.
+  return { text: lines.join('\n'), mentions: [...mentions], images: weeklyImages(weekly, departments) };
+}
+
+/** Overview picture: one row per department with its own attendance %, plus an OVERALL row for the whole company. */
+function weeklyOverviewSvg(weekly, departments) {
+  const W = 1240, ROW = 52, TOP = 168;
+  const cols = [ // [heading, x, align, key, colour, suffix]
+    ['EMPLOYEES', 560, 'middle', 'count', null],
+    ['ATTENDANCE %', 760, 'middle', 'pct', '#1f7a52', '%'],
+    ['LATE (DAYS)', 980, 'middle', 'lateDays', '#b7791f'],
+    ['ABSENT (DAYS)', 1150, 'middle', 'absentDays', '#c0392b'],
+  ];
+  const rows = departments.map((d) => ({
+    name: d.department.toUpperCase(), count: d.employees.length, pct: d.attendancePct,
+    lateDays: d.employees.reduce((n, p) => n + p.late, 0), absentDays: d.employees.reduce((n, p) => n + p.absent, 0),
+  }));
+  rows.push({ name: 'OVERALL', total: true, count: rows.reduce((n, r) => n + r.count, 0), pct: weekly.overallPct,
+    lateDays: rows.reduce((n, r) => n + r.lateDays, 0), absentDays: rows.reduce((n, r) => n + r.absentDays, 0) });
+  const H = TOP + rows.length * ROW + 64;
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
+    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
+    headerSvg(W, 'Weekly attendance — overview', `${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'} · ${departments.length} departments`, WEEKLY_COLOURS),
+    `<rect y="104" width="${W}" height="64" fill="#f3eefa"/>`];
+  out.push(`<text x="32" y="142" font-size="15" font-weight="600" fill="#5b6b75">DEPARTMENT</text>`);
+  for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
+  rows.forEach((r, i) => {
+    const y = TOP + i * ROW;
+    if (r.total) out.push(`<rect y="${y}" width="${W}" height="${ROW}" fill="#efe4fa"/>`);
+    else if (i % 2) out.push(`<rect y="${y}" width="${W}" height="${ROW}" fill="#f8faf9"/>`);
+    out.push(`<line x1="0" x2="${W}" y1="${y + ROW}" y2="${y + ROW}" stroke="#e6ecea"/>`);
+    out.push(`<text x="32" y="${y + 33}" font-size="18" font-weight="${r.total ? 700 : 600}" fill="#1d2b36">${xml(r.name)}</text>`);
+    for (const [, x, anchor, key, colour, suffix] of cols) {
+      const v = r[key];
+      const zero = Number(v) === 0;
+      out.push(`<text x="${x}" y="${y + 33}" font-size="19" text-anchor="${anchor}" font-weight="${r.total || (colour && !zero) ? 700 : 400}" fill="${!colour ? '#1d2b36' : zero ? '#b8c4ca' : colour}">${xml(v)}${suffix || ''}</text>`);
+    }
+  });
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
+  return out.join('');
+}
+
+/** Weekly report pictures: first an overview (each department's % and the overall company %), then one
+ * table per department with every employee's own attendance / late / short-of-12h percentages. */
+function weeklyImages(weekly, departments) {
+  const images = [{
+    svg: weeklyOverviewSvg(weekly, departments),
+    caption: [`📈 *JPM WEEKLY ATTENDANCE – OVERVIEW*`, `📅 ${monthRange(weekly)}`, `📊 Overall attendance: *${weekly.overallPct}%*`].join('\n'),
+    mentions: [],
+  }];
+  images.push(...monthlyImages(weekly, departments, WEEKLY_COLOURS, 'Weekly', 'WEEKLY ATTENDANCE',
+    (dept) => ` · ${dept.attendancePct}%`));
+  return images;
 }
 
 const norm = (name) => String(name || '').trim().toLowerCase();
@@ -438,7 +514,9 @@ async function deliver(deliveries, key, findGroup, describe) {
     let pictures = null;
     if (images?.length) {
       try {
-        pictures = await Promise.all(images.map(async (img) => ({ ...img, png: await svgToPng(img.svg) })));
+        // Rendered one at a time: drawing them in parallel can make sharp randomly drop the embedded logo image.
+        pictures = [];
+        for (const img of images) pictures.push({ ...img, png: await svgToPng(img.svg) });
       } catch (error) {
         log('Could not draw the report picture, sending it as text instead:', error.message);
       }
@@ -465,7 +543,7 @@ async function tick() {
   if (sending) return;
   sending = true;
   try {
-    const { settings, report, monthly } = await api(`/api/whatsapp/pending?today=${localDate()}`);
+    const { settings, report, monthly, weekly } = await api(`/api/whatsapp/pending?today=${localDate()}`);
     if (PREVIEW) {
       // The pictures are saved in the preview folder so they can be opened and checked.
       const folder = path.join(__dirname, 'preview');
@@ -474,6 +552,7 @@ async function tick() {
       const plans = [
         ...(report ? planDeliveries(settings, report).map((d) => ({ ...d, kind: 'daily' })) : []),
         ...(monthly ? planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE').map((d) => ({ ...d, kind: 'monthly' })) : []),
+        ...(weekly ? planDeliveries(settings, weekly, buildWeeklyMessage, 'WEEKLY ATTENDANCE').map((d) => ({ ...d, kind: 'weekly' })) : []),
       ];
       {
         for (const d of plans) {
@@ -490,7 +569,7 @@ async function tick() {
     if (state !== 'connected') return;
     let groups = await getGroups();
     const findIn = (list, name) => list.find((g) => norm(g.subject) === norm(name)) || null;
-    const wanted = [settings.groupName, ...[report, monthly].flatMap((r) => (r?.departments || []).map((d) => d.groupName))]
+    const wanted = [settings.groupName, ...[report, monthly, weekly].flatMap((r) => (r?.departments || []).map((d) => d.groupName))]
       .filter((name) => name && name.trim());
     if (wanted.some((name) => !findIn(groups, name))) groups = await getGroups(true);   // maybe a new group
     const findGroup = (name) => findIn(groups, name);
@@ -516,6 +595,15 @@ async function tick() {
         (d) => `${monthly.resend ? 'Re-sent' : 'Sent'} ${monthly.monthLabel} monthly ${d.main ? 'report' : 'department report'}`);
       notFound.forEach((n) => missing.add(n));
       if (deliveries.length && !notFound.length) await api('/api/whatsapp/sent', { method: 'POST', body: JSON.stringify({ month: monthly.month }) });
+    }
+
+    // Once a week, last week's (Mon–Sat) summary with attendance %, department % and an overall company %.
+    if (weekly && (weekly.resend || localTime() >= settings.sendTime)) { // "Send again" goes out straight away
+      const deliveries = planDeliveries(settings, weekly, buildWeeklyMessage, 'WEEKLY ATTENDANCE');
+      const notFound = await deliver(deliveries, weekly.sendKey || `week:${weekly.week}`, findGroup,
+        (d) => `${weekly.resend ? 'Re-sent' : 'Sent'} ${weekly.weekLabel} weekly ${d.main ? 'report' : 'department report'}`);
+      notFound.forEach((n) => missing.add(n));
+      if (deliveries.length && !notFound.length) await api('/api/whatsapp/sent', { method: 'POST', body: JSON.stringify({ week: weekly.week }) });
     }
 
     if (missing.size) {

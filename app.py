@@ -1201,6 +1201,83 @@ def wa_monthly_payload(month):
             'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
             'departments': departments}
 
+def wa_weekly_payload(week_monday):
+    """Last week's (Monday-Saturday; Sunday is the weekly off) summary for every employee, department
+    and the whole company, for the once-a-week WhatsApp report. Same shape as wa_monthly_payload so the
+    bot's monthly table-picture code can be reused, plus each department's own % and one overall %."""
+    records_col, _ = get_db()
+    master = get_master()
+    hods = {h['department']: h for h in _wa('wa_hods').find({}, {'_id': 0})}
+    week_dates = [(datetime.strptime(week_monday, '%Y-%m-%d') + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6)]
+    blank = lambda: {'present': 0, 'absent': 0, 'late': 0, 'early': 0, 'short': 0, 'shortMin': 0, 'missing': 0, 'hours': 0.0}
+    stats = defaultdict(blank)
+    for r in records_col.find({'date': {'$in': week_dates}}, {'_id': 0}):
+        ticket = r.get('ticket')
+        if ticket not in master:
+            continue
+        apply_rules(r, master[ticket]['dept'])
+        s = stats[ticket]
+        if r.get('status') in ('ABSENT', 'NO_PUNCHES'):
+            s['absent'] += 1
+        else:
+            s['present'] += 1
+        s['late'] += (r.get('late_min') or 0) > 0
+        s['early'] += (r.get('early_min') or 0) > 0
+        s['short'] += (r.get('short_min') or 0) > 0
+        s['shortMin'] += int(r.get('short_min') or 0)
+        s['missing'] += r.get('status') == 'INCOMPLETE'
+        s['hours'] += float(r.get('hrs_decimal') or 0)
+    dates = {d for d in report_dates() if d in week_dates}
+    for a in absent_records(dates):
+        stats[a['ticket']]['absent'] += 1
+    total_days = len(dates)
+    by_dept = defaultdict(list)
+    for ticket, e in master.items():
+        s = stats.get(ticket) or blank()
+        attendance_pct = round(100 * s['present'] / total_days, 1) if total_days else 0.0
+        late_pct = round(100 * s['late'] / s['present'], 1) if s['present'] else 0.0
+        short_pct = round(100 * s['short'] / s['present'], 1) if s['present'] else 0.0
+        by_dept[e['dept']].append({'ticket': ticket, 'name': e['name'], **s, 'hours': round(s['hours'], 1),
+                                   'attendancePct': attendance_pct, 'latePct': late_pct, 'shortPct': short_pct})
+    order = {d: i for i, d in enumerate(_wa_settings().get('departmentOrder') or [])}
+    departments = []
+    overall_present = overall_possible = 0
+    for dept in sorted(by_dept, key=lambda d: (order.get(d, len(order)), not is_office(d), d.lower())):
+        hod = hods.get(dept, {})
+        emps = sorted(by_dept[dept], key=lambda p: p['name'])
+        dept_present = sum(p['present'] for p in emps)
+        dept_possible = len(emps) * total_days
+        dept_pct = round(100 * dept_present / dept_possible, 1) if dept_possible else 0.0
+        overall_present += dept_present
+        overall_possible += dept_possible
+        departments.append({'department': dept, 'groupName': hod.get('groupName', ''),
+                            'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
+                            'employees': emps, 'attendancePct': dept_pct})
+    overall_pct = round(100 * overall_present / overall_possible, 1) if overall_possible else 0.0
+    day_label = lambda d: datetime.strptime(d, '%Y-%m-%d').strftime('%d %b %Y')
+    week_label = f"Week of {day_label(week_monday)}"
+    return {'week': week_monday, 'weekLabel': week_label, 'days': total_days,
+            'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
+            'overallPct': overall_pct, 'departments': departments}
+
+def _wa_weekly_due(today):
+    """Last week's (Mon-Sat) report, sent once a week from Monday to Wednesday, until the bot has sent
+    it. A 'Send weekly report again' request from Settings goes first, on any day."""
+    again = _wa('wa_settings').find_one({'_id': 'weekly_resend'}) or {}
+    if again.get('week'):
+        return {**wa_weekly_payload(again['week']), 'sendKey': again.get('key'), 'resend': True}
+    day = datetime.strptime(today, '%Y-%m-%d')
+    if day.weekday() >= WA_LOOKBACK_DAYS:   # Mon=0, Tue=1, Wed=2 only (same lookback window as the monthly report)
+        return None
+    this_monday = day - timedelta(days=day.weekday())
+    week_monday = (this_monday - timedelta(days=7)).strftime('%Y-%m-%d')
+    if _wa('wa_sent').find_one({'week': week_monday}):
+        return None
+    week_dates = {(datetime.strptime(week_monday, '%Y-%m-%d') + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6)}
+    if not week_dates & report_dates():
+        return None
+    return {**wa_weekly_payload(week_monday), 'sendKey': f'week:{week_monday}'}
+
 def _wa_monthly_due(today):
     """Last month's report, from the 1st to the 3rd of the month, until the bot has sent it.
     A 'Send monthly report again' request from Settings goes first, on any day."""
@@ -1228,6 +1305,7 @@ def wa_pending():
         sent = set(_wa('wa_sent').distinct('date'))
         today = request.args.get('today') or datetime.utcnow().strftime('%Y-%m-%d')
         monthly = _wa_monthly_due(today)
+        weekly = _wa_weekly_due(today)
         oldest = (datetime.strptime(today, '%Y-%m-%d') - timedelta(days=WA_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
         # A "Send again" request from Settings goes first and ignores the send time.
         resend = _wa('wa_settings').find_one({'_id': 'resend'}) or {}
@@ -1238,7 +1316,7 @@ def wa_pending():
             report = {**wa_daily_payload(candidates[-1]), 'sendKey': candidates[-1]} if candidates else None
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
-    return jsonify({'settings': settings, 'report': report, 'monthly': monthly})
+    return jsonify({'settings': settings, 'report': report, 'monthly': monthly, 'weekly': weekly})
 
 @app.route('/api/whatsapp/sent', methods=['POST'])
 def wa_mark_sent():
@@ -1252,6 +1330,13 @@ def wa_mark_sent():
         _wa('wa_sent').update_one({'month': month}, {'$set': {'month': month, 'sentAt': datetime.utcnow()}}, upsert=True)
         _wa('wa_settings').delete_one({'_id': 'monthly_resend', 'month': month})
         return jsonify({'month': month})
+    if 'week' in body:
+        week = str(body['week'])
+        if not re.match(r'^\d{4}-\d{2}-\d{2}$', week):
+            return jsonify({"message": "week must be YYYY-MM-DD (the Monday)"}), 400
+        _wa('wa_sent').update_one({'week': week}, {'$set': {'week': week, 'sentAt': datetime.utcnow()}}, upsert=True)
+        _wa('wa_settings').delete_one({'_id': 'weekly_resend', 'week': week})
+        return jsonify({'week': week})
     date = str(body.get('date', ''))
     if not re.match(r'^\d{4}-\d{2}-\d{2}$', date):
         return jsonify({"message": "date must be YYYY-MM-DD"}), 400
@@ -1292,6 +1377,31 @@ def wa_monthly_resend():
     except Exception as e:
         return jsonify({"message": f"DB error: {e}"}), 500
     return jsonify({'month': month})
+
+@app.route('/api/whatsapp/weekly-resend', methods=['POST'])
+def wa_weekly_resend():
+    """Settings 'Send weekly report again': post last week's (or a chosen week's) pictures once more.
+    `week` is any date in YYYY-MM-DD; it is rounded back to that week's Monday."""
+    body = request.get_json(silent=True) or {}
+    today = datetime.utcnow()
+    default_monday = (today - timedelta(days=today.weekday() + 7)).strftime('%Y-%m-%d')
+    raw = str(body.get('week') or default_monday)
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', raw):
+        return jsonify({"message": "week must be YYYY-MM-DD."}), 400
+    try:
+        d = datetime.strptime(raw, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({"message": "week must be a real date, YYYY-MM-DD."}), 400
+    week_monday = (d - timedelta(days=d.weekday())).strftime('%Y-%m-%d')
+    try:
+        week_dates = {(datetime.strptime(week_monday, '%Y-%m-%d') + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6)}
+        if not week_dates & report_dates():
+            return jsonify({"message": f"No imported reports for the week of {week_monday}."}), 404
+        key = f"week:{week_monday}#resend-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}"
+        _wa('wa_settings').update_one({'_id': 'weekly_resend'}, {'$set': {'week': week_monday, 'key': key}}, upsert=True)
+    except Exception as e:
+        return jsonify({"message": f"DB error: {e}"}), 500
+    return jsonify({'week': week_monday})
 
 @app.route('/api/whatsapp/heartbeat', methods=['POST'])
 def wa_heartbeat():
