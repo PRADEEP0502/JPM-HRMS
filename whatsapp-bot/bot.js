@@ -388,13 +388,23 @@ async function svgToPng(svg) {
 }
 
 // ── Weekly report (Monday to Saturday; Sunday is the weekly off) ───────────
+/** How this week's overall attendance compares with last week's, e.g. "▲ 2.3% vs last week". Blank if
+ * there's no previous week to compare against. */
+function weeklyTrendText(weekly) {
+  if (weekly.overallTrend === null || weekly.overallTrend === undefined) return '';
+  if (weekly.overallTrend > 0) return `▲ ${weekly.overallTrend}% vs last week`;
+  if (weekly.overallTrend < 0) return `▼ ${Math.abs(weekly.overallTrend)}% vs last week`;
+  return 'steady, no change vs last week';
+}
+
 /** Last week's summary: like the monthly report, but once a week, with each department's own
  * attendance % and one overall company % added. */
 function buildWeeklyMessage(weekly, only = null, title = '📈 *JPM WEEKLY ATTENDANCE*') {
   const mentions = new Set();
   const departments = only || weekly.departments;
+  const trend = weeklyTrendText(weekly);
   const lines = [title, `📅 ${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`,
-    `📊 Overall attendance: *${weekly.overallPct}%*`, '',
+    `📊 Overall attendance: *${weekly.overallPct}%*${trend ? ` (${trend})` : ''}`, '',
     '✅ Present · ❌ Absent · ⏰ Late · 🏃 Early out', '⌛ Short of 12h · ⚠️ Missing punch · 🕒 Hours'];
   for (const dept of departments) {
     lines.push('', DIVIDER, `🏢 *${dept.department.toUpperCase()}* (${dept.employees.length}) · ${dept.attendancePct}% attendance`);
@@ -427,10 +437,11 @@ function weeklyOverviewSvg(weekly, departments) {
   }));
   rows.push({ name: 'OVERALL', total: true, count: rows.reduce((n, r) => n + r.count, 0), pct: weekly.overallPct,
     lateDays: rows.reduce((n, r) => n + r.lateDays, 0), absentDays: rows.reduce((n, r) => n + r.absentDays, 0) });
+  const trend = weeklyTrendText(weekly);
   const H = TOP + rows.length * ROW + 64;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-    headerSvg(W, 'Weekly attendance — overview', `${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'} · ${departments.length} departments`, WEEKLY_COLOURS),
+    headerSvg(W, 'Weekly attendance — overview', `${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'} · ${departments.length} departments${trend ? ` · ${trend}` : ''}`, WEEKLY_COLOURS),
     `<rect y="104" width="${W}" height="64" fill="#f3eefa"/>`];
   out.push(`<text x="32" y="142" font-size="15" font-weight="600" fill="#5b6b75">DEPARTMENT</text>`);
   for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);

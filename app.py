@@ -1201,7 +1201,7 @@ def wa_monthly_payload(month):
             'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
             'departments': departments}
 
-def wa_weekly_payload(week_monday):
+def wa_weekly_payload(week_monday, include_trend=True):
     """Last week's (Monday-Saturday; Sunday is the weekly off) summary for every employee, department
     and the whole company, for the once-a-week WhatsApp report. Same shape as wa_monthly_payload so the
     bot's monthly table-picture code can be reused, plus each department's own % and one overall %."""
@@ -1254,11 +1254,19 @@ def wa_weekly_payload(week_monday):
                             'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
                             'employees': emps, 'attendancePct': dept_pct})
     overall_pct = round(100 * overall_present / overall_possible, 1) if overall_possible else 0.0
+    overall_pct_prev = overall_trend = None
+    if include_trend:
+        prev_monday = (datetime.strptime(week_monday, '%Y-%m-%d') - timedelta(days=7)).strftime('%Y-%m-%d')
+        prev_week_dates = {(datetime.strptime(prev_monday, '%Y-%m-%d') + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6)}
+        if prev_week_dates & report_dates():
+            overall_pct_prev = wa_weekly_payload(prev_monday, include_trend=False)['overallPct']
+            overall_trend = round(overall_pct - overall_pct_prev, 1)
     day_label = lambda d: datetime.strptime(d, '%Y-%m-%d').strftime('%d %b %Y')
     week_label = f"Week of {day_label(week_monday)}"
     return {'week': week_monday, 'weekLabel': week_label, 'days': total_days,
             'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
-            'overallPct': overall_pct, 'departments': departments}
+            'overallPct': overall_pct, 'overallPctPrev': overall_pct_prev, 'overallTrend': overall_trend,
+            'departments': departments}
 
 def _wa_weekly_due(today):
     """Last week's (Mon-Sat) report, sent once a week from Monday to Wednesday, until the bot has sent
