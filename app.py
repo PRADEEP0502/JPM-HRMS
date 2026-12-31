@@ -1213,6 +1213,7 @@ def wa_weekly_payload(week_monday, include_trend=True):
     blank = lambda: {'present': 0, 'absent': 0, 'late': 0, 'early': 0, 'short': 0, 'shortMin': 0, 'missing': 0, 'hours': 0.0}
     stats = defaultdict(blank)
     daily_absent = defaultdict(int)
+    daily_absent_by_dept = defaultdict(lambda: defaultdict(int))
     for r in records_col.find({'date': {'$in': week_dates}}, {'_id': 0}):
         ticket = r.get('ticket')
         if ticket not in master:
@@ -1222,6 +1223,7 @@ def wa_weekly_payload(week_monday, include_trend=True):
         if r.get('status') in ('ABSENT', 'NO_PUNCHES'):
             s['absent'] += 1
             daily_absent[r['date']] += 1
+            daily_absent_by_dept[master[ticket]['dept']][r['date']] += 1
         else:
             s['present'] += 1
         s['late'] += (r.get('late_min') or 0) > 0
@@ -1234,6 +1236,7 @@ def wa_weekly_payload(week_monday, include_trend=True):
     for a in absent_records(dates):
         stats[a['ticket']]['absent'] += 1
         daily_absent[a['date']] += 1
+        daily_absent_by_dept[a['dept']][a['date']] += 1
     total_days = len(dates)
     by_dept = defaultdict(list)
     for ticket, e in master.items():
@@ -1254,9 +1257,15 @@ def wa_weekly_payload(week_monday, include_trend=True):
         dept_pct = round(100 * dept_present / dept_possible, 1) if dept_possible else 0.0
         overall_present += dept_present
         overall_possible += dept_possible
+        dept_daily_trend = []
+        for d in sorted(dates):
+            dept_present_count = max(len(emps) - daily_absent_by_dept[dept].get(d, 0), 0)
+            dept_pct_day = round(100 * dept_present_count / len(emps), 1) if emps else 0.0
+            dept_daily_trend.append({'date': d, 'label': datetime.strptime(d, '%Y-%m-%d').strftime('%a %d'),
+                                      'present': dept_present_count, 'attendancePct': dept_pct_day})
         departments.append({'department': dept, 'groupName': hod.get('groupName', ''),
                             'hod': {'name': hod.get('name', ''), 'phone': hod.get('phone', '')},
-                            'employees': emps, 'attendancePct': dept_pct})
+                            'employees': emps, 'attendancePct': dept_pct, 'dailyTrend': dept_daily_trend})
     overall_pct = round(100 * overall_present / overall_possible, 1) if overall_possible else 0.0
     overall_pct_prev = overall_trend = None
     if include_trend:

@@ -487,8 +487,15 @@ function weeklySummarySvg(weekly) {
   const trend = s.dailyTrend || [];
   const maxPct = Math.max(100, ...trend.map((d) => d.attendancePct));
   const barW = (W - 64) / Math.max(trend.length, 1);
-  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${chartTop + CHART_H + 56}" font-family="${FONT}">`,
-    `<rect width="${W}" height="${chartTop + CHART_H + 56}" fill="#ffffff"/>`,
+
+  const departments = weekly.departments || [];
+  const MINI_W = (W - 32 * 3) / 2, MINI_CHART_H = 90, MINI_H = 40 + MINI_CHART_H + 30, MINI_GAP = 20;
+  const deptTop = chartTop + CHART_H + 56;
+  const deptRows = Math.ceil(departments.length / 2);
+  const H = departments.length ? deptTop + deptRows * (MINI_H + MINI_GAP) + 16 : chartTop + CHART_H + 56;
+
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
+    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
     headerSvg(W, 'Weekly attendance — summary', `${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`, WEEKLY_COLOURS)];
   tiles.forEach(([label, value, suffix], i) => {
     const col = i % 2, row = Math.floor(i / 2);
@@ -508,8 +515,30 @@ function weeklySummarySvg(weekly) {
       `<text x="${x + barW / 2}" y="${y - 8}" font-size="14" font-weight="700" text-anchor="middle" fill="#1d2b36">${d.attendancePct}%</text>`,
       `<text x="${x + barW / 2}" y="${chartTop + CHART_H - 16}" font-size="13" text-anchor="middle" fill="#5b6b75">${xml(d.label)}</text>`);
   });
-  out.push(`<line x1="32" x2="${W - 32}" y1="${chartTop + CHART_H - 40}" y2="${chartTop + CHART_H - 40}" stroke="#e6ecea"/>`,
-    `<text x="32" y="${chartTop + CHART_H + 36}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
+  out.push(`<line x1="32" x2="${W - 32}" y1="${chartTop + CHART_H - 40}" y2="${chartTop + CHART_H - 40}" stroke="#e6ecea"/>`);
+
+  if (departments.length) {
+    out.push(`<text x="32" y="${deptTop - 14}" font-size="18" font-weight="700" fill="#1d2b36">Department-wise attendance trend</text>`);
+    departments.forEach((dept, i) => {
+      const col = i % 2, row = Math.floor(i / 2);
+      const x = 32 + col * (MINI_W + 32), y = deptTop + 16 + row * (MINI_H + MINI_GAP);
+      const dTrend = dept.dailyTrend || [];
+      const dMax = Math.max(100, ...dTrend.map((d) => d.attendancePct));
+      const dBarW = (MINI_W - 16) / Math.max(dTrend.length, 1);
+      const barsY = y + 40, barsH = MINI_CHART_H - 24;
+      out.push(`<rect x="${x}" y="${y}" width="${MINI_W}" height="${MINI_H}" rx="10" fill="#f8f6fc" stroke="#e6ddf2"/>`,
+        `<text x="${x + 16}" y="${y + 24}" font-size="14" font-weight="700" fill="#1d2b36">${xml(dept.department.toUpperCase())}</text>`,
+        `<text x="${x + MINI_W - 16}" y="${y + 24}" font-size="13" font-weight="600" text-anchor="end" fill="#5b3a8e">${dept.attendancePct}%</text>`);
+      dTrend.forEach((d, j) => {
+        const barH = Math.max(3, Math.round((d.attendancePct / dMax) * barsH));
+        const bx = x + 8 + j * dBarW, barX = bx + dBarW * 0.2, barWidth = dBarW * 0.6;
+        const by = barsY + barsH - barH;
+        out.push(`<rect x="${barX}" y="${by}" width="${barWidth}" height="${barH}" rx="3" fill="#8a6bb5"/>`,
+          `<text x="${bx + dBarW / 2}" y="${barsY + barsH + 18}" font-size="11" text-anchor="middle" fill="#5b6b75">${xml(d.label.slice(0, 3))}</text>`);
+      });
+    });
+  }
+  out.push(`<text x="32" y="${H - 20}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
   return out.join('');
 }
 
