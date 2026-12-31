@@ -103,7 +103,7 @@ const minutesText = (min) => (min >= 60 ? `${Math.floor(min / 60)}h ${String(min
  * Build the group message text and the list of JIDs to tag. Names come first so they line up; tags go at the end.
  * `only` limits it to some departments (a department's own group); `title` replaces the heading.
  */
-function buildMessage(report, only = null, title = '📋 *P-HRMS ATTENDANCE REPORT*') {
+function buildMessage(report, only = null, title = '📋 *JPM ATTENDANCE REPORT*') {
   const mentions = new Set();
   const tag = (person) => {
     if (!person.phone) return '';
@@ -143,7 +143,7 @@ function buildMessage(report, only = null, title = '📋 *P-HRMS ATTENDANCE REPO
       lines.push('👍 All present, on time, punches complete.');
     }
   }
-  lines.push('', DIVIDER, '_Auto message · P-HRMS_');
+  lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
   // Sent as pictures (overview + one per department); the text above is the fallback.
   return { text: lines.join('\n'), mentions: [...mentions], images: dailyImages(report, departments, title) };
 }
@@ -157,7 +157,7 @@ function monthRange(monthly) {
 }
 
 /** Last month's summary: one line per employee, the same numbers as the app's Monthly summary screen. */
-function buildMonthlyMessage(monthly, only = null, title = '📊 *P-HRMS MONTHLY ATTENDANCE*') {
+function buildMonthlyMessage(monthly, only = null, title = '📊 *JPM MONTHLY ATTENDANCE*') {
   const mentions = new Set();
   const departments = only || monthly.departments;
   const lines = [title, `📅 ${monthRange(monthly)} · ${monthly.days} report day${monthly.days === 1 ? '' : 's'}`, '',
@@ -173,7 +173,7 @@ function buildMonthlyMessage(monthly, only = null, title = '📊 *P-HRMS MONTHLY
         `✅ ${p.present} (${p.attendancePct}%) · ❌ ${p.absent} · ⏰ ${p.late} (${p.latePct}%) · 🏃 ${p.early} · ⌛ ${p.short}${p.short > 0 ? ` (${p.shortPct}%${p.shortMin > 0 ? `, ${minutesText(p.shortMin)} less` : ''})` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
     });
   }
-  lines.push('', DIVIDER, '_Auto message · P-HRMS_');
+  lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
   // Sent as table pictures (one per department, long ones split); the text above is the fallback.
   return { text: lines.join('\n'), mentions: [...mentions], images: monthlyImages(monthly, departments) };
 }
@@ -278,7 +278,7 @@ function overviewSvg(dateText, departments, totals) {
   const H = TOP + lines.length * ROW + 64;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-    headerSvg(W, 'P-HRMS Attendance report', `${dateText} · ${departments.length} departments`),
+    headerSvg(W, 'JPM Attendance report', `${dateText} · ${departments.length} departments`),
     `<rect y="104" width="${W}" height="64" fill="#f3f6f5"/>`];
   for (const [head, x, anchor] of cols) out.push(`<text x="${x}" y="142" font-size="15" font-weight="600" fill="#5b6b75" text-anchor="${anchor}">${head}</text>`);
   lines.forEach((l, i) => {
@@ -293,7 +293,7 @@ function overviewSvg(dateText, departments, totals) {
       out.push(`<text x="${x}" y="${y + 31}" font-size="19" text-anchor="${anchor}" font-weight="${zero ? 400 : 700}" fill="${zero ? '#b8c4ca' : colour}">${l[key]}</text>`);
     }
   });
-  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
   return out.join('');
 }
 
@@ -332,7 +332,7 @@ function deptDaySvg(dept, dateText, rows, offset, partLabel) {
       `<text x="652" y="${y + 32}" font-size="14" font-weight="700" fill="${colour}">${status}</text>`,
       `<text x="900" y="${y + 33}" font-size="18" fill="#1d2b36">${xml(detail)}</text>`);
   });
-  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
   return out.join('');
 }
 
@@ -378,7 +378,7 @@ function tableSvg(monthly, dept, rows, offset, partLabel, colours = MONTHLY_COLO
       if (shortSub) out.push(`<text x="${x}" y="${y + 44}" font-size="13" text-anchor="${anchor}" fill="#9a6a1a">${xml(shortSub)}</text>`);
     }
   });
-  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
   return out.join('');
 }
 
@@ -399,7 +399,7 @@ function weeklyTrendText(weekly) {
 
 /** Last week's summary: one line per department with its own attendance %, plus the overall company %.
  * No per-employee breakdown here — that's still on the daily and monthly reports. */
-function buildWeeklyMessage(weekly, only = null, title = '📈 *P-HRMS WEEKLY ATTENDANCE*') {
+function buildWeeklyMessage(weekly, only = null, title = '📈 *JPM WEEKLY ATTENDANCE*') {
   const mentions = new Set();
   const departments = only || weekly.departments;
   const trend = weeklyTrendText(weekly);
@@ -412,7 +412,7 @@ function buildWeeklyMessage(weekly, only = null, title = '📈 *P-HRMS WEEKLY AT
       lines.push(`👤 HOD: ${dept.hod.name ? `${dept.hod.name} ` : ''}@${dept.hod.phone}`);
     } else if (dept.hod.name) lines.push(`👤 HOD: ${dept.hod.name}`);
   }
-  lines.push('', DIVIDER, '_Auto message · P-HRMS_');
+  lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
   // Sent as a single overview table picture; the text above is the fallback.
   return { text: lines.join('\n'), mentions: [...mentions], images: weeklyImages(weekly, departments) };
 }
@@ -452,7 +452,7 @@ function weeklyOverviewSvg(weekly, departments) {
       out.push(`<text x="${x}" y="${y + 33}" font-size="19" text-anchor="${anchor}" font-weight="${r.total || (colour && !zero) ? 700 : 400}" fill="${!colour ? '#1d2b36' : zero ? '#b8c4ca' : colour}">${xml(v)}${suffix || ''}</text>`);
     }
   });
-  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
+  out.push(`<text x="32" y="${H - 24}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
   return out.join('');
 }
 
@@ -461,7 +461,7 @@ function weeklyOverviewSvg(weekly, departments) {
 function weeklyImages(weekly, departments) {
   const overview = {
     svg: weeklyOverviewSvg(weekly, departments),
-    caption: [`📈 *P-HRMS WEEKLY ATTENDANCE – OVERVIEW*`, `📅 ${monthRange(weekly)}`, `📊 Overall attendance: *${weekly.overallPct}%*`].join('\n'),
+    caption: [`📈 *JPM WEEKLY ATTENDANCE – OVERVIEW*`, `📅 ${monthRange(weekly)}`, `📊 Overall attendance: *${weekly.overallPct}%*`].join('\n'),
     mentions: [],
   };
   return [overview, ...monthlyImages(weekly, departments, WEEKLY_COLOURS, 'Weekly', 'WEEKLY ATTENDANCE')];
@@ -538,7 +538,7 @@ function weeklySummarySvg(weekly) {
       });
     });
   }
-  out.push(`<text x="32" y="${H - 20}" font-size="14" fill="#9aa8b0">Auto report · P-HRMS</text>`, '</svg>');
+  out.push(`<text x="32" y="${H - 20}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
   return out.join('');
 }
 
@@ -547,16 +547,16 @@ function weeklySummarySvg(weekly) {
 function buildWeeklySummaryMessage(weekly) {
   const s = weekly.summary;
   const trend = weeklyTrendText(weekly);
-  const lines = ['📊 *P-HRMS WEEKLY ATTENDANCE — SUMMARY*', `📅 ${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`, '',
+  const lines = ['📊 *JPM WEEKLY ATTENDANCE — SUMMARY*', `📅 ${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`, '',
     `👥 Total workforce: *${s.totalWorkforce}*`, `📈 Average attendance: *${s.averageAttendancePct}%*`,
     `✅ Total present (days): *${s.totalPresent}*`, `❌ Total absentees (days): *${s.totalAbsent}*`];
   if (s.highestDay) lines.push(`🔺 Highest attendance day: *${s.highestDay.attendancePct}%* (${s.highestDay.label})`);
   if (s.lowestDay) lines.push(`🔻 Lowest attendance day: *${s.lowestDay.attendancePct}%* (${s.lowestDay.label})`);
   if (trend) lines.push(`📊 Week-on-week: *${trend}*`);
-  lines.push('', DIVIDER, '_Auto message · P-HRMS_');
+  lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
   return {
     text: lines.join('\n'), mentions: [],
-    images: [{ svg: weeklySummarySvg(weekly), caption: `📊 *P-HRMS WEEKLY ATTENDANCE — SUMMARY*\n📅 ${monthRange(weekly)}`, mentions: [] }],
+    images: [{ svg: weeklySummarySvg(weekly), caption: `📊 *JPM WEEKLY ATTENDANCE — SUMMARY*\n📅 ${monthRange(weekly)}`, mentions: [] }],
   };
 }
 
