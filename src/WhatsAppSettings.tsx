@@ -41,6 +41,11 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
     const d = new Date(); d.setDate(0); // last day of last month
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
+  const [resendWeek, setResendWeek] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7); // Monday of last week
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [query, setQuery] = useState('');
   const [orderChanged, setOrderChanged] = useState(false);
 
@@ -104,6 +109,9 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
   const sendMonthAgain = () => run('month-resend', async () => {
     await apiRequest('/api/whatsapp/monthly-resend', auth, { method: 'POST', body: JSON.stringify({ month: resendMonth }) });
   }, 'Monthly report queued. The bot posts the pictures to the groups within a minute.');
+  const sendWeekAgain = () => run('week-resend', async () => {
+    await apiRequest('/api/whatsapp/weekly-resend', auth, { method: 'POST', body: JSON.stringify({ week: resendWeek }) });
+  }, 'Weekly report queued. The bot posts the pictures and summary within a minute.');
   const saveHod = (department: string) => run(`hod-${department}`, async () => {
     const saved = await apiRequest<{ name: string; phone: string; groupName: string }>('/api/whatsapp/hods', auth, { method: 'PUT', body: JSON.stringify({ department, ...hodDrafts[department] }) });
     setHodDrafts((current) => ({ ...current, [department]: { name: saved.name, phone: saved.phone ? displayPhone(saved.phone) : '', groupName: saved.groupName ?? '' } }));
@@ -170,6 +178,11 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
           <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Monthly report</strong><small>Table pictures for every employee, sent to each department group on the 1st of every month.</small></div></div>
           <label className="wa-field">Month<input type="month" value={resendMonth} onChange={(event) => setResendMonth(event.target.value)} /></label>
           <button className="button-secondary" disabled={saving === 'month-resend' || !form.enabled || !resendMonth} title={form.enabled ? 'Post the summary pictures for this month to the groups now' : 'Turn on alerts first'} onClick={() => void sendMonthAgain()}><Send size={14} /> {saving === 'month-resend' ? 'Sending…' : 'Send now'}</button>
+        </div>
+        <div className="wa-monthly">
+          <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Weekly report</strong><small>Dept-%/overall overview plus per-employee tables, sent to each department group every Monday morning.</small></div></div>
+          <label className="wa-field">Week<input type="date" value={resendWeek} onChange={(event) => setResendWeek(event.target.value)} /></label>
+          <button className="button-secondary" disabled={saving === 'week-resend' || !form.enabled || !resendWeek} title={form.enabled ? 'Post the pictures for this week to the groups now' : 'Turn on alerts first'} onClick={() => void sendWeekAgain()}><Send size={14} /> {saving === 'week-resend' ? 'Sending…' : 'Send now'}</button>
         </div>
         <div className="wa-monthly">
           <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Weekly summary report</strong><small>Workforce, average %, best/worst day and a trend chart, sent to a separate group every Monday morning.</small></div></div>
