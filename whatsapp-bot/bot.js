@@ -456,14 +456,15 @@ function weeklyOverviewSvg(weekly, departments) {
   return out.join('');
 }
 
-/** Weekly report picture: one overview table with each department's own attendance % and the overall
- * company %. No per-employee tables — that detail stays in the daily and monthly reports. */
+/** Weekly report pictures: first the overview table with each department's own attendance % and the
+ * overall company %, then one per-employee table per department (same shape as the monthly report). */
 function weeklyImages(weekly, departments) {
-  return [{
+  const overview = {
     svg: weeklyOverviewSvg(weekly, departments),
     caption: [`📈 *P-HRMS WEEKLY ATTENDANCE – OVERVIEW*`, `📅 ${monthRange(weekly)}`, `📊 Overall attendance: *${weekly.overallPct}%*`].join('\n'),
     mentions: [],
-  }];
+  };
+  return [overview, ...monthlyImages(weekly, departments, WEEKLY_COLOURS, 'Weekly', 'WEEKLY ATTENDANCE')];
 }
 
 // ── Weekly executive summary (separate WhatsApp group) ─────────────────────
