@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, ChevronUp, Clock, MessageCircle, RefreshCw, 
 import { apiRequest } from './api';
 import type { Employee } from './data';
 
-type WaSettings = { enabled: boolean; groupName: string; sendTime: string; departmentOrder: string[] };
+type WaSettings = { enabled: boolean; groupName: string; sendTime: string; departmentOrder: string[]; weeklySummaryGroup: string };
 type WaBot = { online: boolean; state: string; groupFound: boolean | null; lastSentDate: string | null; lastError: string | null; seenAt: string | null };
 type WaResponse = {
   settings: WaSettings;
@@ -32,7 +32,7 @@ const displayPhone = (phone: string) => {
 export function WhatsAppSettings({ auth, employees }: { auth: string; employees: Employee[] }) {
   const [data, setData] = useState<WaResponse | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [form, setForm] = useState<WaSettings>({ enabled: false, groupName: '', sendTime: '10:00', departmentOrder: [] });
+  const [form, setForm] = useState<WaSettings>({ enabled: false, groupName: '', sendTime: '10:00', departmentOrder: [], weeklySummaryGroup: '' });
   const [hodDrafts, setHodDrafts] = useState<Record<string, { name: string; phone: string; groupName: string }>>({});
   const [phoneDrafts, setPhoneDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -170,6 +170,10 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
           <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Monthly report</strong><small>Table pictures for every employee, sent to each department group on the 1st of every month.</small></div></div>
           <label className="wa-field">Month<input type="month" value={resendMonth} onChange={(event) => setResendMonth(event.target.value)} /></label>
           <button className="button-secondary" disabled={saving === 'month-resend' || !form.enabled || !resendMonth} title={form.enabled ? 'Post the summary pictures for this month to the groups now' : 'Turn on alerts first'} onClick={() => void sendMonthAgain()}><Send size={14} /> {saving === 'month-resend' ? 'Sending…' : 'Send now'}</button>
+        </div>
+        <div className="wa-monthly">
+          <div className="wa-monthly-text"><CalendarDays size={16} /><div><strong>Weekly summary report</strong><small>Workforce, average %, best/worst day and a trend chart, sent to a separate group every Monday morning.</small></div></div>
+          <label className="wa-field wa-field-wide">Summary WhatsApp group<span className="wa-input-icon"><Users size={15} /><input value={form.weeklySummaryGroup} maxLength={100} placeholder="Exact group name, e.g. MDs Attendance" onChange={(event) => setForm({ ...form, weeklySummaryGroup: event.target.value })} /></span></label>
         </div>
         {message && <p className={`wa-message ${message.error ? 'form-error' : 'form-success'}`}>{message.text}</p>}
       </div>

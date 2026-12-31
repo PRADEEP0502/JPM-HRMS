@@ -397,28 +397,23 @@ function weeklyTrendText(weekly) {
   return 'steady, no change vs last week';
 }
 
-/** Last week's summary: like the monthly report, but once a week, with each department's own
- * attendance % and one overall company % added. */
+/** Last week's summary: one line per department with its own attendance %, plus the overall company %.
+ * No per-employee breakdown here — that's still on the daily and monthly reports. */
 function buildWeeklyMessage(weekly, only = null, title = '📈 *JPM WEEKLY ATTENDANCE*') {
   const mentions = new Set();
   const departments = only || weekly.departments;
   const trend = weeklyTrendText(weekly);
   const lines = [title, `📅 ${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`,
-    `📊 Overall attendance: *${weekly.overallPct}%*${trend ? ` (${trend})` : ''}`, '',
-    '✅ Present · ❌ Absent · ⏰ Late · 🏃 Early out', '⌛ Short of 12h · ⚠️ Missing punch · 🕒 Hours'];
+    `📊 Overall attendance: *${weekly.overallPct}%*${trend ? ` (${trend})` : ''}`, ''];
   for (const dept of departments) {
-    lines.push('', DIVIDER, `🏢 *${dept.department.toUpperCase()}* (${dept.employees.length}) · ${dept.attendancePct}% attendance`);
+    lines.push(`🏢 *${dept.department.toUpperCase()}* (${dept.employees.length}) · *${dept.attendancePct}%* attendance`);
     if (dept.hod.phone) {
       mentions.add(jidOf(dept.hod.phone));
       lines.push(`👤 HOD: ${dept.hod.name ? `${dept.hod.name} ` : ''}@${dept.hod.phone}`);
     } else if (dept.hod.name) lines.push(`👤 HOD: ${dept.hod.name}`);
-    dept.employees.forEach((p, i) => {
-      lines.push('', `${i + 1}. *${p.name}* (${p.ticket})`,
-        `✅ ${p.present} (${p.attendancePct}%) · ❌ ${p.absent} · ⏰ ${p.late} (${p.latePct}%) · 🏃 ${p.early} · ⌛ ${p.short}${p.short > 0 ? ` (${p.shortPct}%${p.shortMin > 0 ? `, ${minutesText(p.shortMin)} less` : ''})` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
-    });
   }
   lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
-  // Sent as table pictures (an overview, then one per department); the text above is the fallback.
+  // Sent as a single overview table picture; the text above is the fallback.
   return { text: lines.join('\n'), mentions: [...mentions], images: weeklyImages(weekly, departments) };
 }
 
@@ -461,17 +456,78 @@ function weeklyOverviewSvg(weekly, departments) {
   return out.join('');
 }
 
-/** Weekly report pictures: first an overview (each department's % and the overall company %), then one
- * table per department with every employee's own attendance / late / short-of-12h percentages. */
+/** Weekly report picture: one overview table with each department's own attendance % and the overall
+ * company %. No per-employee tables — that detail stays in the daily and monthly reports. */
 function weeklyImages(weekly, departments) {
-  const images = [{
+  return [{
     svg: weeklyOverviewSvg(weekly, departments),
     caption: [`📈 *JPM WEEKLY ATTENDANCE – OVERVIEW*`, `📅 ${monthRange(weekly)}`, `📊 Overall attendance: *${weekly.overallPct}%*`].join('\n'),
     mentions: [],
   }];
-  images.push(...monthlyImages(weekly, departments, WEEKLY_COLOURS, 'Weekly', 'WEEKLY ATTENDANCE',
-    (dept) => ` · ${dept.attendancePct}%`));
-  return images;
+}
+
+// ── Weekly executive summary (separate WhatsApp group) ─────────────────────
+/** Total workforce, average %, total present/absent, best/worst day, a daily attendance trend
+ * chart, and the week-on-week change — a one-picture summary for management. */
+function weeklySummarySvg(weekly) {
+  const s = weekly.summary;
+  const W = 1000;
+  const tiles = [
+    ['TOTAL WORKFORCE', s.totalWorkforce, ''],
+    ['AVERAGE ATTENDANCE %', s.averageAttendancePct, '%'],
+    ['TOTAL PRESENT (DAYS)', s.totalPresent, ''],
+    ['TOTAL ABSENTEES (DAYS)', s.totalAbsent, ''],
+    ['HIGHEST ATTENDANCE DAY', s.highestDay ? `${s.highestDay.attendancePct}%` : '—', s.highestDay ? ` (${s.highestDay.label})` : ''],
+    ['LOWEST ATTENDANCE DAY', s.lowestDay ? `${s.lowestDay.attendancePct}%` : '—', s.lowestDay ? ` (${s.lowestDay.label})` : ''],
+  ];
+  const TILE_W = (W - 32 * 3) / 2, TILE_H = 110, TILE_TOP = 128, TILE_GAP = 20;
+  const chartTop = TILE_TOP + Math.ceil(tiles.length / 2) * (TILE_H + TILE_GAP) + 36;
+  const CHART_H = 220;
+  const trend = s.dailyTrend || [];
+  const maxPct = Math.max(100, ...trend.map((d) => d.attendancePct));
+  const barW = (W - 64) / Math.max(trend.length, 1);
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${chartTop + CHART_H + 56}" font-family="${FONT}">`,
+    `<rect width="${W}" height="${chartTop + CHART_H + 56}" fill="#ffffff"/>`,
+    headerSvg(W, 'Weekly attendance — summary', `${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`, WEEKLY_COLOURS)];
+  tiles.forEach(([label, value, suffix], i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const x = 32 + col * (TILE_W + 32), y = TILE_TOP + row * (TILE_H + TILE_GAP);
+    out.push(`<rect x="${x}" y="${y}" width="${TILE_W}" height="${TILE_H}" rx="10" fill="#f8f6fc" stroke="#e6ddf2"/>`,
+      `<text x="${x + 20}" y="${y + 34}" font-size="14" font-weight="600" fill="#5b6b75">${xml(label)}</text>`,
+      `<text x="${x + 20}" y="${y + 78}" font-size="32" font-weight="700" fill="#3a2060">${xml(value)}<tspan font-size="18" font-weight="600" fill="#6b5a86">${xml(suffix)}</tspan></text>`);
+  });
+  const trendText = weeklyTrendText(weekly);
+  const barsTop = chartTop + 30, barsMaxH = CHART_H - 40 - 30;
+  out.push(`<text x="32" y="${chartTop - 10}" font-size="18" font-weight="700" fill="#1d2b36">Daily attendance trend${trendText ? ` — ${xml(trendText)}` : ''}</text>`);
+  trend.forEach((d, i) => {
+    const barH = Math.max(4, Math.round((d.attendancePct / maxPct) * barsMaxH));
+    const x = 32 + i * barW, barX = x + barW * 0.2, barWidth = barW * 0.6;
+    const y = barsTop + barsMaxH - barH;
+    out.push(`<rect x="${barX}" y="${y}" width="${barWidth}" height="${barH}" rx="4" fill="#5b3a8e"/>`,
+      `<text x="${x + barW / 2}" y="${y - 8}" font-size="14" font-weight="700" text-anchor="middle" fill="#1d2b36">${d.attendancePct}%</text>`,
+      `<text x="${x + barW / 2}" y="${chartTop + CHART_H - 16}" font-size="13" text-anchor="middle" fill="#5b6b75">${xml(d.label)}</text>`);
+  });
+  out.push(`<line x1="32" x2="${W - 32}" y1="${chartTop + CHART_H - 40}" y2="${chartTop + CHART_H - 40}" stroke="#e6ecea"/>`,
+    `<text x="32" y="${chartTop + CHART_H + 36}" font-size="14" fill="#9aa8b0">Auto report · JPM HRMS</text>`, '</svg>');
+  return out.join('');
+}
+
+/** Weekly executive summary message: workforce, average %, best/worst day, trend chart and
+ * week-on-week change, sent only to the management summary group. */
+function buildWeeklySummaryMessage(weekly) {
+  const s = weekly.summary;
+  const trend = weeklyTrendText(weekly);
+  const lines = ['📊 *JPM WEEKLY ATTENDANCE — SUMMARY*', `📅 ${monthRange(weekly)} · ${weekly.days} report day${weekly.days === 1 ? '' : 's'}`, '',
+    `👥 Total workforce: *${s.totalWorkforce}*`, `📈 Average attendance: *${s.averageAttendancePct}%*`,
+    `✅ Total present (days): *${s.totalPresent}*`, `❌ Total absentees (days): *${s.totalAbsent}*`];
+  if (s.highestDay) lines.push(`🔺 Highest attendance day: *${s.highestDay.attendancePct}%* (${s.highestDay.label})`);
+  if (s.lowestDay) lines.push(`🔻 Lowest attendance day: *${s.lowestDay.attendancePct}%* (${s.lowestDay.label})`);
+  if (trend) lines.push(`📊 Week-on-week: *${trend}*`);
+  lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
+  return {
+    text: lines.join('\n'), mentions: [],
+    images: [{ svg: weeklySummarySvg(weekly), caption: `📊 *JPM WEEKLY ATTENDANCE — SUMMARY*\n📅 ${monthRange(weekly)}`, mentions: [] }],
+  };
 }
 
 const norm = (name) => String(name || '').trim().toLowerCase();
@@ -564,6 +620,7 @@ async function tick() {
         ...(report ? planDeliveries(settings, report).map((d) => ({ ...d, kind: 'daily' })) : []),
         ...(monthly ? planDeliveries(settings, monthly, buildMonthlyMessage, 'MONTHLY ATTENDANCE').map((d) => ({ ...d, kind: 'monthly' })) : []),
         ...(weekly ? planDeliveries(settings, weekly, buildWeeklyMessage, 'WEEKLY ATTENDANCE').map((d) => ({ ...d, kind: 'weekly' })) : []),
+        ...(weekly && settings.weeklySummaryGroup ? [{ key: norm(settings.weeklySummaryGroup), name: settings.weeklySummaryGroup, main: true, message: buildWeeklySummaryMessage(weekly), kind: 'weekly-summary' }] : []),
       ];
       {
         for (const d of plans) {
@@ -580,7 +637,7 @@ async function tick() {
     if (state !== 'connected') return;
     let groups = await getGroups();
     const findIn = (list, name) => list.find((g) => norm(g.subject) === norm(name)) || null;
-    const wanted = [settings.groupName, ...[report, monthly, weekly].flatMap((r) => (r?.departments || []).map((d) => d.groupName))]
+    const wanted = [settings.groupName, settings.weeklySummaryGroup, ...[report, monthly, weekly].flatMap((r) => (r?.departments || []).map((d) => d.groupName))]
       .filter((name) => name && name.trim());
     if (wanted.some((name) => !findIn(groups, name))) groups = await getGroups(true);   // maybe a new group
     const findGroup = (name) => findIn(groups, name);
@@ -615,6 +672,14 @@ async function tick() {
         (d) => `${weekly.resend ? 'Re-sent' : 'Sent'} ${weekly.weekLabel} weekly ${d.main ? 'report' : 'department report'}`);
       notFound.forEach((n) => missing.add(n));
       if (deliveries.length && !notFound.length) await api('/api/whatsapp/sent', { method: 'POST', body: JSON.stringify({ week: weekly.week }) });
+    }
+
+    // The same week's executive summary (workforce, average %, best/worst day, trend chart), management-only.
+    if (weekly && settings.weeklySummaryGroup && (weekly.resend || localTime() >= settings.sendTime)) {
+      const summaryDeliveries = [{ key: norm(settings.weeklySummaryGroup), name: settings.weeklySummaryGroup, main: true, message: buildWeeklySummaryMessage(weekly) }];
+      const notFound = await deliver(summaryDeliveries, `${weekly.sendKey || `week:${weekly.week}`}#summary`, findGroup,
+        () => `${weekly.resend ? 'Re-sent' : 'Sent'} ${weekly.weekLabel} weekly summary`);
+      notFound.forEach((n) => missing.add(n));
     }
 
     if (missing.size) {

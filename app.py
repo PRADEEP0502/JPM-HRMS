@@ -959,7 +959,7 @@ def reset():
 # the order HR sets, tagging each department's HOD and the employee.
 # HR keeps phone numbers, HODs, the group name and the send time here from the Settings page.
 # The bot's feed contains phone numbers, so it requires the WA_BOT_TOKEN shared secret.
-WA_DEFAULTS = {'enabled': False, 'groupName': '', 'sendTime': '10:00', 'departmentOrder': []}
+WA_DEFAULTS = {'enabled': False, 'groupName': '', 'sendTime': '10:00', 'departmentOrder': [], 'weeklySummaryGroup': ''}
 WA_LOOKBACK_DAYS = 3          # never send reports older than this (avoids a backlog after downtime)
 WA_ONLINE_SECONDS = 180       # bot counts as online if it checked in within this window
 TIME_RE = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
@@ -1020,7 +1020,8 @@ def wa_put_settings():
         if dept and dept not in order:
             order.append(dept)
     settings = {'enabled': bool(body.get('enabled')), 'groupName': str(body.get('groupName', '')).strip()[:100],
-                'sendTime': send_time, 'departmentOrder': order[:300]}
+                'sendTime': send_time, 'departmentOrder': order[:300],
+                'weeklySummaryGroup': str(body.get('weeklySummaryGroup', '')).strip()[:100]}
     try:
         if settings['enabled'] and not settings['groupName'] and not _wa('wa_hods').count_documents({'groupName': {'$nin': [None, '']}}):
             return jsonify({"message": "Enter the main WhatsApp group name (or a department group) before turning alerts on."}), 400
@@ -1211,6 +1212,7 @@ def wa_weekly_payload(week_monday, include_trend=True):
     week_dates = [(datetime.strptime(week_monday, '%Y-%m-%d') + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6)]
     blank = lambda: {'present': 0, 'absent': 0, 'late': 0, 'early': 0, 'short': 0, 'shortMin': 0, 'missing': 0, 'hours': 0.0}
     stats = defaultdict(blank)
+    daily_absent = defaultdict(int)
     for r in records_col.find({'date': {'$in': week_dates}}, {'_id': 0}):
         ticket = r.get('ticket')
         if ticket not in master:
@@ -1219,6 +1221,7 @@ def wa_weekly_payload(week_monday, include_trend=True):
         s = stats[ticket]
         if r.get('status') in ('ABSENT', 'NO_PUNCHES'):
             s['absent'] += 1
+            daily_absent[r['date']] += 1
         else:
             s['present'] += 1
         s['late'] += (r.get('late_min') or 0) > 0
@@ -1230,6 +1233,7 @@ def wa_weekly_payload(week_monday, include_trend=True):
     dates = {d for d in report_dates() if d in week_dates}
     for a in absent_records(dates):
         stats[a['ticket']]['absent'] += 1
+        daily_absent[a['date']] += 1
     total_days = len(dates)
     by_dept = defaultdict(list)
     for ticket, e in master.items():
@@ -1263,10 +1267,23 @@ def wa_weekly_payload(week_monday, include_trend=True):
             overall_trend = round(overall_pct - overall_pct_prev, 1)
     day_label = lambda d: datetime.strptime(d, '%Y-%m-%d').strftime('%d %b %Y')
     week_label = f"Week of {day_label(week_monday)}"
+    total_workforce = len(master)
+    daily_trend = []
+    for d in sorted(dates):
+        present_count = max(total_workforce - daily_absent.get(d, 0), 0)
+        pct = round(100 * present_count / total_workforce, 1) if total_workforce else 0.0
+        daily_trend.append({'date': d, 'label': datetime.strptime(d, '%Y-%m-%d').strftime('%a %d'),
+                             'present': present_count, 'attendancePct': pct})
+    highest_day = max(daily_trend, key=lambda x: x['attendancePct']) if daily_trend else None
+    lowest_day = min(daily_trend, key=lambda x: x['attendancePct']) if daily_trend else None
+    summary = {'totalWorkforce': total_workforce, 'averageAttendancePct': overall_pct,
+               'totalPresent': overall_present, 'totalAbsent': overall_possible - overall_present,
+               'highestDay': highest_day, 'lowestDay': lowest_day, 'dailyTrend': daily_trend,
+               'weekOnWeekGrowth': overall_trend}
     return {'week': week_monday, 'weekLabel': week_label, 'days': total_days,
             'fromLabel': day_label(min(dates)) if dates else '', 'toLabel': day_label(max(dates)) if dates else '',
             'overallPct': overall_pct, 'overallPctPrev': overall_pct_prev, 'overallTrend': overall_trend,
-            'departments': departments}
+            'departments': departments, 'summary': summary}
 
 def _wa_weekly_due(today):
     """Last week's (Mon-Sat) report, sent once a week from Monday to Wednesday, until the bot has sent
