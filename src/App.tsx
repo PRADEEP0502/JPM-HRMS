@@ -115,7 +115,7 @@ async function downloadPdf(records: AttendanceRecord[], title: string) {
   const autoTable = tableModule.default;
   const document = new jsPDF({ orientation: 'landscape' });
   document.setFontSize(15);
-  document.text('JPM HRMS · Attendance Movement', 14, 16);
+  document.text('P-HRMS · Attendance Movement', 14, 16);
   document.setFontSize(9);
   document.text(title, 14, 23);
   autoTable(document, {
@@ -701,7 +701,7 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
       <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
         <div className="brand-lockup">
           <div className="brand-mark"><Leaf size={16} strokeWidth={2.2} /></div>
-          <div><div className="brand-name">JPM HRMS</div><div className="brand-caption">People &amp; attendance</div></div>
+          <div><div className="brand-name">P-HRMS</div><div className="brand-caption">People &amp; attendance</div></div>
           <button className="sidebar-close" onClick={() => setMobileMenu(false)} aria-label="Close navigation"><X size={18} /></button>
         </div>
         <div className="workspace-switcher">
@@ -722,9 +722,9 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
           })}
         </nav>
         <div className="sidebar-spacer" />
-        <button className="profile-button" onClick={() => authIdentity ? showNotice(`Signed in as ${authIdentity.username} · ${role}`) : showNotice(demoMode ? 'Demo role preview; production access requires authentication.' : 'Sign in to access your JPM account.')}>
+        <button className="profile-button" onClick={() => authIdentity ? showNotice(`Signed in as ${authIdentity.username} · ${role}`) : showNotice(demoMode ? 'Demo role preview; production access requires authentication.' : 'Sign in to access your P-HRMS account.')}>
           <div className="profile-avatar">{authIdentity?.username.slice(0, 2).toUpperCase() ?? (demoMode ? 'DM' : '—')}<span /></div>
-          <div className="profile-copy"><strong>{authIdentity?.username ?? (demoMode ? 'Demo account' : 'Not signed in')}</strong><span>{authIdentity ? `${role} account` : demoMode ? `${role} role preview` : 'JPM attendance'}</span></div>
+          <div className="profile-copy"><strong>{authIdentity?.username ?? (demoMode ? 'Demo account' : 'Not signed in')}</strong><span>{authIdentity ? `${role} account` : demoMode ? `${role} role preview` : 'P-HRMS attendance'}</span></div>
           <MoreHorizontal size={19} className="muted-icon" />
         </button>
       </aside>
@@ -751,7 +751,7 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
         </header>
 
         <div className="content-wrap">
-          {!demoMode && !authIdentity ? <div className="workspace-empty access-required">          <div className="workspace-empty-icon"><KeyRound size={20} /></div><strong>Sign in to access JPM HRMS</strong><p>Production attendance data is only available to authenticated, role-authorized accounts.</p><button className="button-primary" onClick={() => setAuthOpen(true)}>Sign in securely</button><button className="button-secondary" onClick={() => { setActiveNav('Settings'); setAuthOpen(false); }}>View configuration guidance</button></div>
+          {!demoMode && !authIdentity ? <div className="workspace-empty access-required">          <div className="workspace-empty-icon"><KeyRound size={20} /></div><strong>Sign in to access P-HRMS</strong><p>Production attendance data is only available to authenticated, role-authorized accounts.</p><button className="button-primary" onClick={() => setAuthOpen(true)}>Sign in securely</button><button className="button-secondary" onClick={() => { setActiveNav('Settings'); setAuthOpen(false); }}>View configuration guidance</button></div>
           : activeNav === 'Dashboard' ? <>
           <section className="hero" aria-label="Attendance overview">
             <div className="hero-copy">
@@ -951,7 +951,7 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
               <div className="insight-footer"><span><span className="insight-status-dot" /> {insightDate ? <>Based on the report for <strong>{insightDateLabel}</strong>{insightDate !== selectedDate ? ' (latest available)' : ''} · {attendanceRecords.length} {usingDemoData ? 'demo' : ''} records in total</> : 'No attendance report imported yet'}</span><button onClick={() => showNotice('Insights are generated from the currently available attendance data.')}>How it works <ArrowRight size={12} /></button></div>
             </div>
           </section>
-          <footer className="page-footer"><span>© {new Date().getFullYear()} JPM HRMS · Junior Processing Mills</span><span><span className="secure-dot" /> Secure workforce workspace</span><button onClick={() => showNotice('Integration layer prepared for future authorized HRMS and eSSL connectivity.')}>Integration status <span className="footer-demo">{demoMode ? 'Demo mode' : 'Not connected'}</span></button></footer>
+          <footer className="page-footer"><span>© {new Date().getFullYear()} P-HRMS · Junior Processing Mills</span><span><span className="secure-dot" /> Secure workforce workspace</span><button onClick={() => showNotice('Integration layer prepared for future authorized HRMS and eSSL connectivity.')}>Integration status <span className="footer-demo">{demoMode ? 'Demo mode' : 'Not connected'}</span></button></footer>
           </> : <WorkspaceView
             view={activeNav}
             role={role}
@@ -1023,7 +1023,7 @@ They will no longer show in the lists, be counted absent, or appear in the Whats
       {authOpen && <div className="modal-backdrop" onClick={() => setAuthOpen(false)}>
         <form className="import-modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" onSubmit={signIn} onClick={(event) => event.stopPropagation()}>
           <div className="modal-top"><div className="modal-icon"><KeyRound size={19} /></div><button className="icon-button" type="button" onClick={() => setAuthOpen(false)} aria-label="Close sign in"><X size={18} /></button></div>
-          <h2 id="auth-title">Sign in to JPM HRMS</h2><p className="modal-description">Use your authorized JPM attendance account. Credentials are sent only to the configured backend.</p>
+          <h2 id="auth-title">Sign in to P-HRMS</h2><p className="modal-description">Use your authorized P-HRMS attendance account. Credentials are sent only to the configured backend.</p>
           <label className="form-field">Username<input name="username" autoComplete="username" required /></label>
           <label className="form-field">Password<input name="password" type="password" autoComplete="current-password" required /></label>
           {authError && <p className="form-error" role="alert">{authError}</p>}
@@ -1424,14 +1424,14 @@ function WorkspaceView({
     </>}
 
     {view === 'Settings' && <div className="settings-grid">
-      <section className="panel settings-card"><div className="settings-card-icon"><Fingerprint size={18} /></div><h2>Attendance data source</h2><p>{liveData ? 'Attendance records are loaded from the authorized JPM API. Direct HRMS/eSSL connectivity is not assumed.' : demoMode ? 'Clearly marked development sample records are active. No company HRMS or biometric connection is configured.' : 'Sign in and configure an authorized data source to load company attendance.'}</p><div className="settings-status"><i /> {liveData ? 'JPM API connected' : demoMode ? 'Demo only · not a live feed' : 'Not connected'}</div><button className="button-secondary" onClick={() => onNotice('Automatic HRMS/eSSL integration requires authorized connectivity credentials. Attendance report imports are available through the configured backend.')}>Integration details</button></section>
+      <section className="panel settings-card"><div className="settings-card-icon"><Fingerprint size={18} /></div><h2>Attendance data source</h2><p>{liveData ? 'Attendance records are loaded from the authorized P-HRMS API. Direct HRMS/eSSL connectivity is not assumed.' : demoMode ? 'Clearly marked development sample records are active. No company HRMS or biometric connection is configured.' : 'Sign in and configure an authorized data source to load company attendance.'}</p><div className="settings-status"><i /> {liveData ? 'P-HRMS API connected' : demoMode ? 'Demo only · not a live feed' : 'Not connected'}</div><button className="button-secondary" onClick={() => onNotice('Automatic HRMS/eSSL integration requires authorized connectivity credentials. Attendance report imports are available through the configured backend.')}>Integration details</button></section>
       <section className="panel settings-card"><div className="settings-card-icon"><ShieldCheck size={18} /></div><h2>Access & permissions</h2><p>{liveData ? 'This session is authenticated and page permissions are based on the backend role.' : 'Demo role switching only changes the development interface; it does not grant production permissions.'}</p><div className="settings-status"><i /> {liveData ? `${role} · authenticated` : `${role} role preview`}</div><button className="button-secondary" onClick={() => onNotice('Production authentication and role authorization are enforced by the Spring Security API.')}>Security details</button></section>
       <section className="panel settings-card"><div className="settings-card-icon"><FileBarChart size={18} /></div><h2>Report imports</h2><p>Excel and text-based PDF reports are parsed by the API, validated against the employee master and retained in import history.</p><div className={`settings-status ${liveData ? '' : 'settings-unavailable'}`}><i /> {liveData ? 'Import history available to HR' : 'Sign in with an HR account to import'}</div><button className="button-secondary" onClick={onImport}>Open import dialog</button></section>
     </div>}
     {view === 'Settings' && role === 'HR' && <ShiftTimings auth={apiAuth} employees={employees} />}
     {view === 'Settings' && role === 'HR' && <WhatsAppSettings auth={apiAuth} employees={employees} />}
 
-    <footer className="page-footer"><span>© {new Date().getFullYear()} JPM HRMS · Junior Processing Mills</span><span><span className="secure-dot" /> {liveData ? 'Authenticated API session' : demoMode ? 'Demo workspace' : 'No live source connected'}</span><button onClick={() => onNotice('Integration layer is ready for future authorized HRMS and eSSL connectivity.')}>Integration status <span className="footer-demo">{liveData ? 'Connected' : demoMode ? 'Demo mode' : 'Not connected'}</span></button></footer>
+    <footer className="page-footer"><span>© {new Date().getFullYear()} P-HRMS · Junior Processing Mills</span><span><span className="secure-dot" /> {liveData ? 'Authenticated API session' : demoMode ? 'Demo workspace' : 'No live source connected'}</span><button onClick={() => onNotice('Integration layer is ready for future authorized HRMS and eSSL connectivity.')}>Integration status <span className="footer-demo">{liveData ? 'Connected' : demoMode ? 'Demo mode' : 'Not connected'}</span></button></footer>
   </>;
 }
 

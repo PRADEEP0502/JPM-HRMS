@@ -162,7 +162,7 @@ export function WhatsAppSettings({ auth, employees }: { auth: string; employees:
             <span className="wa-toggle-track"><span /></span>
             <span className="wa-toggle-text"><strong>Daily alerts</strong><small>{form.enabled ? 'On' : 'Off'}</small></span>
           </label>
-          <label className="wa-field wa-field-wide">WhatsApp group name<span className="wa-input-icon"><Users size={15} /><input value={form.groupName} maxLength={100} placeholder="Exact group name, e.g. JPM Attendance" onChange={(event) => setForm({ ...form, groupName: event.target.value })} /></span></label>
+          <label className="wa-field wa-field-wide">WhatsApp group name<span className="wa-input-icon"><Users size={15} /><input value={form.groupName} maxLength={100} placeholder="Exact group name, e.g. P-HRMS Attendance" onChange={(event) => setForm({ ...form, groupName: event.target.value })} /></span></label>
           <label className="wa-field">Send time<span className="wa-input-icon"><Clock size={15} /><input type="time" value={form.sendTime} onChange={(event) => setForm({ ...form, sendTime: event.target.value })} /></span></label>
           <button className="button-primary wa-save" disabled={saving === 'settings'} onClick={() => void saveSettings()}>{saving === 'settings' ? 'Saving…' : 'Save'}</button>
         </div>

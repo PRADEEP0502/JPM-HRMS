@@ -476,7 +476,7 @@ def index():
         total, dates, db_ok = 0, [], f"error: {str(e)}"
 
     return jsonify({
-        "status":          "JPM-HRMS API ✅",
+        "status":          "P-HRMS API ✅",
         "database":        "MongoDB Atlas",
         "db_status":       db_ok,
         "total_records":   total,
