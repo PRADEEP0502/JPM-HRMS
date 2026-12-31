@@ -492,7 +492,7 @@ function weeklySummarySvg(weekly) {
   const MINI_W = (W - 32 * 3) / 2, MINI_CHART_H = 90, MINI_H = 40 + MINI_CHART_H + 30, MINI_GAP = 20;
   const deptTop = chartTop + CHART_H + 56;
   const deptRows = Math.ceil(departments.length / 2);
-  const H = departments.length ? deptTop + deptRows * (MINI_H + MINI_GAP) + 16 : chartTop + CHART_H + 56;
+  const H = departments.length ? deptTop + deptRows * (MINI_H + MINI_GAP) + 48 : chartTop + CHART_H + 56;
 
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${FONT}">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
