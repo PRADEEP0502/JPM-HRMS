@@ -115,7 +115,7 @@ async function downloadPdf(records: AttendanceRecord[], title: string) {
   const autoTable = tableModule.default;
   const document = new jsPDF({ orientation: 'landscape' });
   document.setFontSize(15);
-  document.text('P-HRMS · Attendance Movement', 14, 16);
+  document.text('JPM HRMS · Attendance Movement', 14, 16);
   document.setFontSize(9);
   document.text(title, 14, 23);
   autoTable(document, {
