@@ -170,7 +170,7 @@ function buildMonthlyMessage(monthly, only = null, title = '📊 *JPM MONTHLY AT
     } else if (dept.hod.name) lines.push(`👤 HOD: ${dept.hod.name}`);
     dept.employees.forEach((p, i) => {
       lines.push('', `${i + 1}. *${p.name}* (${p.ticket})`,
-        `✅ ${p.present} (${p.attendancePct}%) · ❌ ${p.absent} · ⏰ ${p.late} (${p.latePct}%) · 🏃 ${p.early} · ⌛ ${p.short}${p.short > 0 ? ` (${p.shortPct}%${p.shortMin > 0 ? `, ${minutesText(p.shortMin)} less` : ''})` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
+        `✅ ${p.present}/${p.attendancePct}% · ❌ ${p.absent} · ⏰ ${p.late} (${p.latePct}%) · 🏃 ${p.early} · ⌛ ${p.short}${p.short > 0 ? ` (${p.shortPct}%${p.shortMin > 0 ? `, ${minutesText(p.shortMin)} less` : ''})` : ''} · ⚠️ ${p.missing} · 🕒 ${p.hours}h`);
     });
   }
   lines.push('', DIVIDER, '_Auto message · JPM HRMS_');
@@ -343,8 +343,12 @@ function tableSvg(monthly, dept, rows, offset, partLabel, colours = MONTHLY_COLO
   const cols = [ // [heading, x, align, value, colour when above zero, suffix]
     ['#', 32, 'start', (p, i) => offset + i + 1, null],
     ['EMPLOYEE', 80, 'start', null, null],
-    ['PRESENT', 460, 'middle', (p) => p.present, '#1f7a52'],
-    ['ATTENDANCE %', 575, 'middle', (p) => p.attendancePct, '#1f7a52', '%'],
+    // Monthly: working days (25), then days present with the attendance % ("22/88%"); weekly keeps two columns.
+    ...(periodWord === 'Monthly'
+      ? [['WORKING DAYS', 445, 'middle', () => monthly.days, '#1d2b36'],
+        ['PRESENT / %', 568, 'middle', (p) => (p.present ? `${p.present}/${p.attendancePct}%` : 0), '#1f7a52']]
+      : [['PRESENT', 460, 'middle', (p) => p.present, '#1f7a52'],
+        ['ATTENDANCE %', 575, 'middle', (p) => p.attendancePct, '#1f7a52', '%']]),
     ['ABSENT', 685, 'middle', (p) => p.absent, '#c0392b'],
     ['LATE', 775, 'middle', (p) => p.late, '#b7791f'],
     ['LATE %', 870, 'middle', (p) => p.latePct, '#b7791f', '%'],
